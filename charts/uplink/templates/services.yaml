@@ -19,7 +19,7 @@ data:
       add_header X-Content-Type-Options nosniff always;
       location = /session { limit_req zone=login burst=10 nodelay; proxy_pass http://{{ $name }}-api:8080; }
       location = /ready { return 200 'ready'; }
-      location /files/ { proxy_pass http://{{ $name }}-transfer:8080; }
+      location ~ ^/(files|rpm|pypi|receive)/ { proxy_pass http://{{ $name }}-transfer:8080; }
       location / { proxy_pass http://{{ $name }}-api:8080; }
     }
 {{- range $role := list "web" "api" "transfer" "worker" }}

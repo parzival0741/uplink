@@ -1,176 +1,60 @@
 <!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Uplink · Console</title>
-<style>html:not(.verified) body{visibility:hidden}
-*{box-sizing:border-box}body{margin:0;background:#f5f7fa;color:#172942;font:14px/1.5 system-ui,sans-serif;display:flex}
-aside{background:#10243b;color:#dce7f3;width:224px;height:100vh;position:sticky;top:0;padding:28px 18px;display:flex;flex-direction:column;gap:6px}
-.logo{font-size:22px;letter-spacing:3px;font-weight:750;color:white;margin:0 10px 34px}
-.logo b{color:#57e0ca;font-size:26px}small{font-size:11px;font-weight:700;letter-spacing:1.4px;color:#66798e;text-transform:uppercase}
-aside small{color:#98aec6;margin:14px 10px}aside button{background:none;border:0;text-align:left;color:inherit;padding:12px}
-aside button.active,aside button:hover{background:#24445e;color:#6ef2d9}#profile{margin-top:auto;border-top:1px solid #34516f;padding:18px 8px;overflow-wrap:anywhere}
-main{padding:38px 4%;flex:1;min-width:0;max-width:1500px;margin:auto;margin-top:0}
-h1{font-size:30px;letter-spacing:-1px;margin:6px 0}p{color:#566980;margin:4px 0 20px}
-form,header,footer,.bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:16px 0}
-header{justify-content:space-between;margin-top:0}input,select,button,textarea{background:white;border:1px solid #cfd9e4;color:inherit;font:inherit;padding:9px 13px;border-radius:7px;max-width:100%}
-input[type=checkbox]{accent-color:#08786b}button,a{cursor:pointer;font-weight:600}button:hover{background:#eaf3f5}button:disabled{opacity:.4;cursor:default}
-a,.link{color:#056e78;text-decoration:none}.link{padding:0;border:0;background:none;text-align:left;overflow-wrap:anywhere}
-.primary{background:#08786b;color:white;border-color:#08786b}.primary:hover{background:#085d55}
-.danger{color:#ad3636}.grow{flex:1;min-width:140px}.panel,dialog{background:white;border:1px solid #dae2eb;border-radius:12px;overflow:auto;box-shadow:0 3px 8px #19334f06}
-table{border-collapse:collapse;width:100%;text-align:left}td,th{padding:15px;border-bottom:1px solid #e7edf3;overflow-wrap:anywhere}th{background:#eef3f8;color:#53657b;font-size:12px;white-space:nowrap}
-tr:last-child td{border:0}tbody tr:hover{background:#f8fbfd}mark{color:#096855;background:#dbf6ee;border-radius:20px;padding:4px 10px;font-size:12px}
-dialog{width:450px;padding:24px}dialog::backdrop{background:#0c1c3366}dialog form{display:grid}label{display:grid;gap:5px}code{font-size:12px;overflow-wrap:anywhere}#status{color:#096855}#status.error{color:#a72e32}[hidden]{display:none!important}
-@media(max-width:760px){body{display:block}aside{position:static;width:auto;height:auto;flex-flow:row wrap;align-items:center;padding:10px}.logo,aside small{margin:0}aside small,#profile{display:none}main{padding:20px}td,th{padding:9px}}
-</style>
-<aside><div class=logo><b>↗</b> UPLINK</div><small>Workspace</small>
-<button id=repos onclick="go('repos')">▤　Repositories</button>
-<button id=artifacts onclick="go('artifacts')">◇　Artifacts</button>
-<button id=users hidden onclick="go('users')">◎　Users</button>
-<div id=profile></div><button id=logout>Sign out</button></aside>
-<main><small id=crumb>Workspace</small>
-<header><div><h1 id=title>Repositories</h1><div id=hint></div></div><button id=add class=primary hidden></button></header>
-<form id=search><input class=grow id=query placeholder="Filter by name" aria-label="Filter"><button>Search</button><button type=button onclick="load()">Refresh</button></form>
-<div id=bulk class=bar hidden><span class=grow id=count></span><button onclick="change('enable')">Enable replication</button><button class=danger onclick="change('remove')">Remove replication</button></div>
-<p id=status role=status></p>
-<div class=panel><table><thead id=head></thead><tbody id=rows></tbody></table><p id=empty hidden style="padding:20px;text-align:center"></p></div>
-<footer><button id=prev>Previous</button><span id=page></span><button id=next>Next</button></footer>
-<dialog id=modal><h2 id=heading></h2><form id=editor></form><div id=error role=alert></div></dialog>
-<script>
-document.getElementById("modal").onclose=()=>document.getElementById("editor").replaceChildren()
-const $=id=>document.getElementById(id), selected=new Set()
-let view='repos',repo='',role,admin,historyKeys=[''],version=0,filter=''
-function message(text='',error=false){$('status').textContent=text;$('status').className=error?'error':''}
-const csrf=sessionStorage.getItem('uplink')
-let leaving=false,idle
-function lock(){
- leaving=true
- document.documentElement.classList.remove('verified')
- sessionStorage.removeItem('uplink')
- location.replace('/sign-in')
-}
-function resetIdle(){clearTimeout(idle);idle=setTimeout(lock,900000)}
-if(!csrf)lock()
-addEventListener('pageshow',e=>{if(e.persisted) lock()})
-addEventListener('pagehide',()=>document.documentElement.classList.remove('verified'))
-$('logout').onclick=async()=>{
- try{await api('/logout',{})}finally{lock()}
-}
-async function api(url,body){
- if(leaving||!csrf)throw Error('Sign in again.')
- const headers={'X-Uplink-Session':csrf}
- if(body)headers['Content-Type']='application/json'
- const r=await fetch(url,{method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined,redirect:'error',cache:'no-store',mode:'same-origin'})
- if(r.status===401){lock();throw Error('Session ended.')}
- if(r.ok)resetIdle()
- if(r.status===204)return
- if(!r.ok)throw Error('Request failed ('+r.status+'). Check permissions and input.')
- return r.json()
-}
-function el(tag,text,cls,action){
- const n=document.createElement(tag);n.textContent=text;n.className=cls||''
- if(action)n.onclick=action
- return n
-}
-function go(v,r=repo){
- if(v==='artifacts'&&!r){message('Open a repository to browse its artifacts.');return}
- repo=r;view=v;filter=$('query').value='';historyKeys=[''];selected.clear();message()
- const files=v==='artifacts',users=v==='users'
- for(const id of ['repos','artifacts','users'])$(id).className=id===v?'active':''
- $('title').textContent=files?repo:users?'Users':'Repositories'
- $('crumb').textContent=files?'Repositories   /   Artifacts':users?'Administration':'Workspace'
- $('hint').textContent=files?'Browse paths, inspect properties and download files.':users?'Manage local accounts. The bootstrap administrator is managed externally.':'Open a repository to browse files or select repositories to manage replication.'
- $('add').hidden=files?role==='reader':!admin
- $('add').textContent=files?'↑ Upload artifact':users?'+ New user':'+ Create repositories'
- $('add').onclick=()=>files?upload():users?userForm():create()
- $('bulk').hidden=!admin||v!=='repos'
- $('search').hidden=users
- document.querySelector('footer').hidden=users
- load()
-}
-function update(){
- $('count').textContent=selected.size+' selected across pages'
- const boxes=[...document.querySelectorAll('tbody input')]
- if($('all'))$('all').checked=boxes.length>0&&boxes.every(b=>b.checked)
-}
-async function load(){
- const rev=++version, files=view==='artifacts',users=view==='users',bulk=admin&&view==='repos'
- $('rows').replaceChildren();$('head').replaceChildren();$('empty').hidden=true
- $('prev').disabled=historyKeys.length===1;$('next').disabled=true
- $('page').textContent='Page '+historyKeys.length
- try{
- const list=await api('/'+view+'?'+new URLSearchParams({repo,q:filter,after:historyKeys.at(-1)}))
- if(rev!==version)return
- const h=$('head').insertRow()
- if(bulk){
- const all=el('input');all.type='checkbox';all.id='all';all.setAttribute('aria-label','Select page')
- all.onchange=()=>{const checked=all.checked;document.querySelectorAll('tbody input').forEach(b=>{b.checked=checked;b.onchange()})}
- const th=el('th');th.append(all);h.append(th)
- }
- for(const label of files?['Path','SHA-256','Properties','']:users?['Account','Role','Actions']:['Repository','Replication','Pending copies',''])h.append(el('th',label))
- for(const [name,a,b] of list.slice(0,users?list.length:100)){
- const row=$('rows').insertRow(),cell=(...items)=>row.insertCell().append(...items)
- if(files){
- const link=el('a','Download');link.href=fileURL(name);link.download=name.split('/').pop()
- const digest=el('details');digest.append(el('summary',a.slice(0,12)+'…'),el('code',a))
- cell(name);cell(digest);cell(...Object.entries(b).map(([k,v])=>el('div',k+' = '+v)));cell(link)
- }else if(users){
- cell(name);cell(el('mark',a));cell(el('button','Edit','',()=>userForm(name,a)),' ',el('button','Disable','danger',()=>disable(name)))
- }else{
- if(bulk){const box=el('input');box.type='checkbox';box.checked=selected.has(name);box.setAttribute('aria-label',name)
- box.onchange=()=>{box.checked?selected.add(name):selected.delete(name);update()};cell(box)}
- const open=()=>go('artifacts',name)
- cell(el('button',name,'link',open));cell(a?el('mark','Enabled'):'Off');cell(a?String(b):'—');cell(el('button','Browse →','link',open))
- }}
- $('empty').hidden=!!list.length;$('empty').textContent=filter?'No matches.':files?'No artifacts yet.':users?'No local accounts yet.':'No repositories yet.'
- $('next').disabled=list.length<=100;$('next').onclick=()=>{historyKeys.push(list[99][0]);load()};update()
- }catch(e){message(e.message,true)}
-}
-$('prev').onclick=()=>{historyKeys.pop();load()}
-$('search').onsubmit=e=>{e.preventDefault();message();filter=$('query').value;selected.clear();historyKeys=[''];load()}
-function edit(title,fields,submit,label='Save'){
- $('heading').textContent=title;$('error').textContent=''
- const form=$('editor');form.innerHTML=fields
- const save=el('button',label,'primary'),cancel=el('button','Cancel','',()=>$('modal').close())
- cancel.type='button';form.append(save,cancel)
- form.onsubmit=async e=>{e.preventDefault();save.disabled=true
- try{await submit();$('modal').close();message('Saved successfully.');load()}
- catch(e){$('error').textContent=e.message}finally{save.disabled=false}}
- $('modal').showModal()
-}
-function create(){
- edit('Create repositories','<label>Names, separated by commas<input id=names required placeholder="releases, snapshots"></label><small>Lowercase letters, numbers, dots, underscores and hyphens</small>',async()=>{
- await api('/repos',{action:'create',names:$('names').value.split(',').map(x=>x.trim())});go('repos')},'Create')
-}
-async function change(action){
- const names=[...selected]
- if(!names.length)return message('Select repositories first.',true)
- if(!confirm(action+' replication for '+names.length+' repositories?\n'+names.join(', ')))return
- try{await api('/repos',{action,names});selected.clear();message('Replication updated.');load()}catch(e){message(e.message,true)}
-}
-function fileURL(path){return '/files/'+encodeURIComponent(repo)+'/'+path.split('/').map(encodeURIComponent).join('/')}
-function upload(){
- edit('Upload artifact','<label>File<input type=file required id=file></label><label>Repository path<input id=path required></label><label>Properties (JSON string values)<textarea id=meta rows=4>{}</textarea></label><progress hidden id=progress></progress>',async()=>{
- const path=$('path').value,meta=JSON.parse($('meta').value)
- if(path.split('/').some(s=>!s||s==='.'||s==='..'))throw Error('Enter a valid path.')
- if(!meta||Array.isArray(meta)||typeof meta!=='object'||Object.values(meta).some(v=>typeof v!=='string'))throw Error('Use a JSON object with string values.')
- const url=fileURL(path)
- const existing=await api('/artifacts?'+new URLSearchParams({repo,q:path}))
- if(existing.some(r=>r[0]===path)&&!confirm('Replace '+path+' and its properties?'))throw Error('Upload cancelled.')
- const result=await fetch(url,{method:'PUT',mode:'same-origin',redirect:'error',headers:{'X-Uplink-Session':csrf,'X-Metadata':JSON.stringify(meta).replace(/[^\x20-\x7e]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))},body:$('file').files[0]})
- if(result.status===401)return lock()
- if(!result.ok)throw Error('Upload failed ('+result.status+')')
- resetIdle()
- historyKeys=[''];filter=$('query').value=''
- },'Upload')
- $('file').onchange=()=>{$('path').value=$('file').files[0]?.name||''}
-}
-function userForm(name='',r='reader'){
- edit(name?'Change role and reset password':'New user','<label>Username<input required id=username pattern="[a-z0-9][a-z0-9._-]{0,63}"></label><label>Role<select id=role><option>reader</option><option>writer</option><option>admin</option></select></label><label>New password (12+ characters)<input id=password type=password required minlength=12 autocomplete=new-password></label>',async()=>{
- if(!name&&(await api('/users')).some(row=>row[0]===$('username').value))throw Error('Account already exists.')
- await api('/users',{action:'save',name:$('username').value,role:$('role').value,password:$('password').value})})
- $('username').value=name;$('username').readOnly=!!name;$('role').value=r
-}
-async function disable(name){
- if(confirm('Remove credentials for '+name+'?'))try{await api('/users',{action:'disable',name});load()}catch(e){message(e.message,true)}
-}
-api('/me').then(([name,r])=>{document.documentElement.classList.add('verified');role=r;admin=r==='admin';$('profile').textContent=name+' · '+r;$('users').hidden=!admin;go('repos')}).catch(lock)
-</script></html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>Uplink · Console</title>
+  <link rel="stylesheet" href="/index.css" />
+  <aside>
+    <div class="logo"><b>↗</b> UPLINK</div>
+    <small>Workspace</small>
+    <button id="repos">▤　Repositories</button>
+    <button id="artifacts">◇　Artifacts</button>
+    <button id="users" hidden>◎　Users</button>
+    <div id="profile"></div>
+    <button id="logout">Sign out</button>
+  </aside>
+  <main>
+    <small id="crumb">Workspace</small>
+    <header>
+      <div>
+        <h1 id="title">Repositories</h1>
+        <div id="hint"></div>
+      </div>
+      <button id="add" class="primary" hidden></button>
+    </header>
+    <form id="search">
+      <input
+        class="grow"
+        id="query"
+        placeholder="Filter by name"
+        aria-label="Filter"
+      /><button>Search</button
+      ><button type="button" id="refresh">Refresh</button>
+    </form>
+    <div id="bulk" class="bar" hidden>
+      <span class="grow" id="count"></span
+      ><button id="enable">Enable replication</button
+      ><button class="danger" id="remove">Remove replication</button>
+    </div>
+    <p id="status" role="status"></p>
+    <div class="panel">
+      <table>
+        <thead id="head"></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <p id="empty" hidden style="padding: 20px; text-align: center"></p>
+    </div>
+    <footer>
+      <button id="prev">Previous</button><span id="page"></span
+      ><button id="next">Next</button>
+    </footer>
+    <dialog id="modal">
+      <h2 id="heading"></h2>
+      <form id="editor"></form>
+      <div id="error" role="alert"></div>
+    </dialog>
+    <script src="/index.js" defer></script>
+  </main>
+</html>

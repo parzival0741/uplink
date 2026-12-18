@@ -1,56 +1,52 @@
 <!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sign in · Uplink</title>
-<style>
-*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(ellipse at top left,#15485a,transparent 65%),#0e2037;color:#132b43;font:15px/1.5 system-ui}
-main{width:min(410px,92vw);background:white;padding:36px;border-radius:16px;box-shadow:0 20px 60px #04112150}
-strong{letter-spacing:3px;font-size:17px}b{color:#08786b;font-size:24px}h1{margin:24px 0 4px;font-size:27px;letter-spacing:-.7px}
-p{margin:4px 0 22px;color:#50667b}label{display:block;font-weight:600;margin:14px 0}
-input,button{display:block;width:100%;border-radius:7px;padding:12px;font:inherit;margin-top:6px;border:1px solid #bbcbd7}input:focus{outline:2px solid #168778}
-button{margin-top:22px;background:#067565;color:white;font-weight:650;cursor:pointer;border:none}button:hover{background:#035b50}button:disabled{opacity:.55}
-#notice{color:#a63225;margin-top:12px}[hidden]{display:none}
-</style>
-<main><strong><b>↗</b> UPLINK</strong>
-<h1 id=title>Sign in</h1><p id=hint>Access your artifact repositories.</p>
-<form id=login method=post action="/session">
-<div id=local><label>Username<input id=user required maxlength=64 autocomplete=username autofocus></label>
-<label>Password<input id=pass type=password required autocomplete=current-password></label></div>
-<div id=change hidden><label>New password<input id=fresh type=password minlength=12 maxlength=256 autocomplete=new-password></label>
-<label>Confirm new password<input id=confirm type=password autocomplete=new-password></label></div>
-<div id=notice role=alert></div><button id=submit>Sign in</button>
-</form></main>
-<script>
-const $=id=>document.getElementById(id),local='__MODE__'==='local'
-sessionStorage.removeItem('uplink')
-if(!local){$('local').remove();$('submit').textContent='Continue with your organization'}
-window.addEventListener('pageshow',e=>{if(e.persisted)location.replace('/sign-in')})
-$('login').onsubmit=async e=>{
- e.preventDefault()
- const data=local?{username:$('user').value,password:$('pass').value}:{}
- if(!$('change').hidden){
-  data.replacement=$('fresh').value
-  if(data.replacement!==$('confirm').value)return $('notice').textContent='Passwords do not match.'
- }
- $('submit').disabled=true
- $('notice').textContent=''
- try{
-  const r=await fetch('/session',{method:'POST',redirect:'error',mode:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-Uplink-Login':'1'},body:JSON.stringify(data)})
-  if(!r.ok)throw Error(r.status===400?'Choose a different password with at least 12 characters.':'Sign-in failed. Check your credentials.')
-  const result=await r.json()
-  if(result.reset){
-   $('title').textContent='Change your password'
-   $('hint').textContent='Before you continue, choose a new password with at least 12 characters.'
-   $('local').hidden=true;$('change').hidden=false;$('fresh').required=$('confirm').required=true
-   $('submit').textContent='Update password';$('fresh').focus()
-  }else if(result.changed){
-   $('login').reset();$('local').hidden=false;$('change').hidden=true;$('fresh').required=$('confirm').required=false
-   $('hint').textContent='Password updated. Sign in with your new password.'
-   $('title').textContent=$('submit').textContent='Sign in';$('user').focus()
-  }else if(result.csrf){
-   sessionStorage.setItem('uplink',result.csrf)
-   location.replace('/console')
-  }
- }catch(err){$('notice').textContent=err.message}
- finally{$('submit').disabled=false}
-}
-</script></html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>Sign in · Uplink</title>
+  <link rel="stylesheet" href="/signin.css" />
+  <main>
+    <strong><b>↗</b> UPLINK</strong>
+    <h1 id="title">Sign in</h1>
+    <p id="hint">Access your artifact repositories.</p>
+    <form id="login" method="post" action="/session">
+      <div id="local">
+        <label
+          >Username<input
+            id="user"
+            required
+            maxlength="64"
+            autocomplete="username"
+            autofocus
+        /></label>
+        <label
+          >Password<input
+            id="pass"
+            type="password"
+            required
+            autocomplete="current-password"
+        /></label>
+      </div>
+      <div id="change" hidden>
+        <label
+          >New password<input
+            id="fresh"
+            type="password"
+            minlength="12"
+            maxlength="256"
+            autocomplete="new-password"
+        /></label>
+        <label
+          >Confirm new password<input
+            id="confirm"
+            type="password"
+            autocomplete="new-password"
+        /></label>
+      </div>
+      <div id="notice" role="alert"></div>
+      <button id="submit">Sign in</button>
+    </form>
+  </main>
+  <script src="/signin.js" defer></script>
+</html>

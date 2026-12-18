@@ -1,20 +1,22 @@
 # Uplink
 
-Apache-2.0 artifact repository and browser console. **0.4 developer preview** supports generic files. Native registry clients remain on the roadmap.
+Apache-2.0 artifact repository and browser console. **0.5 developer preview** hosts Python packages for pip, RPM repositories for DNF and generic files.
+
+[Package setup and policies](OPERATIONS.md) · [Replication](REPLICATION.md) · [Architecture diagrams](ARCHITECTURE.md) · [Work queue](ROADMAP.md)
 
 ## Console
 
 - Under **Repositories**, create several names at once, search, or select across pages to enable and remove replication.
 - Open a repository to search paths, expand SHA-256 checksums and download artifacts. **Upload artifact** accepts a destination path and string properties such as `{"team":"platform","build":"42"}`. Replacing a path overwrites its properties.
 - Under **Users**, administrators can create accounts, reset passwords, change roles and disable logins. Editing requires a new password. Disabling removes the local credentials. The initial admin password comes from the configured secret. After setup the database holds the replacement password verifier.
-- Readers can list and download from all repositories. Writers can also upload and replace artifacts. Administrators additionally manage users, repositories and replication. These roles apply globally.
+- Readers can list and download from all repositories. Writers can also upload and replace artifacts. Administrators additionally manage users, repositories and replication. Repository policies can narrow these roles. Machine credentials have separate grants.
 
 ## Kubernetes
 
 | Deployment | Default pods | Responsibility |
 | --- | ---: | --- |
-| web | 2 | Nginx serves the console and streams requests without buffering artifact bodies |
-| api | 2 | Catalog, users, properties and replication configuration |
+| web | 2 | Nginx routes console requests and streams requests without buffering artifact bodies |
+| api | 2 | Console assets, catalog, users, properties and replication configuration |
 | transfer | 3 | PUT and GET under /files/ with independent authorization |
 | worker | 1 | Copies pending blobs and manifests to a separate volume |
 
@@ -32,9 +34,9 @@ Run from a checkout with Docker, Make, kubectl and Helm. Set REGISTRY to a regis
 export REGISTRY=registry.example.org/team
 make push REGISTRY="$REGISTRY"
 make package
-helm upgrade --install uplink ./uplink-0.4.0.tgz \
-  --set-string image="$REGISTRY/uplink:0.4.0" \
-  --set-string webImage="$REGISTRY/uplink-web:0.4.0" --wait
+helm upgrade --install uplink ./uplink-0.5.0.tgz \
+  --set-string image="$REGISTRY/uplink:0.5.0" \
+  --set-string webImage="$REGISTRY/uplink-web:0.5.0" --wait
 kubectl port-forward service/uplink-web 8080:8080
 ```
 
@@ -43,18 +45,19 @@ For loopback-only HTTP testing set `--set auth.secureCookie=false` on the initia
 Scale only the transfer tier with the same chart version.
 
 ```bash
-helm upgrade uplink ./uplink-0.4.0.tgz --reuse-values --set replicas.transfer=8 --wait
+helm upgrade uplink ./uplink-0.5.0.tgz --reuse-values --set replicas.transfer=8 --wait
 kubectl get deployments
 ```
 
 ## Local evaluation
 
-Python 3.11+ runs all roles together with SQLite by default. This is a separate catalog from the Kubernetes database. No migration is performed.
+Python 3.11+ runs all roles together with SQLite by default. Install packaging for Python indexes and the rpm and createrepo_c executables for RPM hosting. The container includes all three. This is a separate catalog from the Kubernetes database. No migration is performed.
 ## Start
 
 ```bash
 git clone https://github.com/parzival0741/uplink.git
 cd uplink
+python3 -m pip install packaging==25.0
 python3 -m unittest
 export UPLINK_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
 echo "$UPLINK_PASSWORD"
@@ -86,14 +89,9 @@ PUT needs Content-Length. Replacing a path replaces its string metadata too. GET
 - Set UPLINK_MIRROR before startup to a dedicated directory on a mounted volume. The default data/mirror shares the local disk. Enabling queues existing and future files. Each repository gets digest-named blobs and JSON manifests mapping paths to blobs and metadata. Removal preserves copies. In-flight blob writes may finish. Changing the destination requires rebuilding copy state, which is currently manual.
 - Keep this preview on loopback. It lacks TLS, quotas, granular permissions, garbage collection, mirror reconciliation and high availability. Old blobs can accumulate. A failing mirror can stall the worker. No production capacity claims.
 
-## Roadmap
-
-1. Benchmark concurrent uploads, downloads and replication lag with thousands of repositories. Add object storage, connection pooling, resumable uploads and independent retry queues.
-2. Implement native registry APIs with real client publish and install tests for OCI/Docker, Helm, Maven/Gradle, npm, PyPI, NuGet, Go, Cargo, RubyGems, Composer, Debian and RPM. Today these files can be stored as generic bytes only.
-3. Add OIDC, LDAP, scoped service accounts, audit events, direct secret-manager integrations and indexed property search.
-4. Add multiple remote targets, path filters, schedules, pause/resume and per-target diagnostics.
-
 ## Integration tests
+
+Use `python -m unittest` with cryptography and PyJWT installed for TLS and token tests. Run `python tests/browser_sessions.py` with Playwright Chromium installed. To exercise pip and DNF, run `python tests/packages_live.py /path/to/package.rpm /path/to/packaging-25.0-py3-none-any.whl` with a trusted test RPM, pip, packaging, rpm, createrepo_c and DNF installed. Leave DATABASE_URL unset for these local tests.
 
 Use a fresh disposable PostgreSQL database only. The test writes example users, repositories and file records. Install psycopg[binary] and playwright into a virtual environment, then run `playwright install chromium`. With DATABASE_URL pointing at that empty database, run `python tests/integration.py` on an isolated test host. Ports 18080–18082 and 18084 must be free. The test stops the management API during transfers and exercises the console in all-in-one mode. It does not deploy Kubernetes.
 
