@@ -1,0 +1,29 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: uplink-internal, namespace: uplink}
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app, operator: In, values: [uplink-api, uplink-transfer]}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: uplink-web}
+      ports:
+        - {protocol: TCP, port: 8080}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: uplink-db, namespace: uplink}
+spec:
+  podSelector:
+    matchLabels: {app: postgres}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [uplink-api, uplink-transfer, uplink-worker]}
+      ports:
+        - {protocol: TCP, port: 5432}

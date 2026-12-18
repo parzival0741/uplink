@@ -1,5 +1,5 @@
-image: uplink:0.2.0
-webImage: uplink-web:0.2.0
+image: uplink:0.3.0
+webImage: uplink-web:0.3.0
 existingSecret: uplink-config
 storageClaim: uplink-data
 mirrorClaim: uplink-mirror
@@ -13,3 +13,8 @@ resources:
     memory: 128Mi
   limits:
     memory: 512Mi
+auth:
+  mode: local
+  issuer: ""
+  audience: ""
+  publicKeySecret: uplink-issuer

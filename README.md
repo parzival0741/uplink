@@ -1,6 +1,6 @@
 # Uplink
 
-Apache-2.0 artifact repository and browser console. **0.2 developer preview** supports generic files. Native registry clients remain on the roadmap.
+Apache-2.0 artifact repository and browser console. **0.3 developer preview** supports generic files. Native registry clients remain on the roadmap.
 
 ## Console
 
@@ -32,9 +32,9 @@ Run from a checkout with Docker, Make, kubectl and Helm. Set REGISTRY to a regis
 export REGISTRY=registry.example.org/team
 make push REGISTRY="$REGISTRY"
 make package
-helm upgrade --install uplink ./uplink-0.2.0.tgz \
-  --set-string image="$REGISTRY/uplink:0.2.0" \
-  --set-string webImage="$REGISTRY/uplink-web:0.2.0" --wait
+helm upgrade --install uplink ./uplink-0.3.0.tgz \
+  --set-string image="$REGISTRY/uplink:0.3.0" \
+  --set-string webImage="$REGISTRY/uplink-web:0.3.0" --wait
 kubectl port-forward service/uplink-web 8080:8080
 ```
 
@@ -43,7 +43,7 @@ Visit http://127.0.0.1:8080 and authenticate as admin. Keep access private. Conf
 Scale only the transfer tier with the same chart version.
 
 ```bash
-helm upgrade uplink ./uplink-0.2.0.tgz --reuse-values --set replicas.transfer=8 --wait
+helm upgrade uplink ./uplink-0.3.0.tgz --reuse-values --set replicas.transfer=8 --wait
 kubectl get deployments
 ```
 
@@ -96,3 +96,7 @@ PUT needs Content-Length. Replacing a path replaces its string metadata too. GET
 ## Integration tests
 
 Use a fresh disposable PostgreSQL database only. The test writes example users, repositories and file records. Install psycopg[binary] and playwright into a virtual environment, then run `playwright install chromium`. With DATABASE_URL pointing at that empty database, run `python tests/integration.py` on an isolated test host. Ports 18080–18082 and 18084 must be free. The test stops the management API during transfers and exercises the console in all-in-one mode. It does not deploy Kubernetes.
+
+## Identity and storage protection
+
+See [deployment security](SECURITY.md) for signed access tokens, encrypted volume requirements and network policy.

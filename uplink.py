@@ -169,6 +169,12 @@ def derive(password, salt):
 
 
 def identity(header):
+    if os.getenv("UPLINK_AUTH", "local") != "local":
+        if os.environ["UPLINK_AUTH"] != "jwt":
+            return None
+        from trust import authenticate
+
+        return authenticate(header)
     if authorized(header):
         return "admin", "admin"
     if header.startswith("Basic "):
@@ -228,7 +234,12 @@ class Handler(BaseHTTPRequestHandler):
         user = identity(self.headers.get("Authorization", ""))
         if not user:
             self.send_response(401)
-            self.send_header("WWW-Authenticate", 'Basic realm="Uplink"')
+            self.send_header(
+                "WWW-Authenticate",
+                'Basic realm="Uplink"'
+                if os.getenv("UPLINK_AUTH", "local") == "local"
+                else "Bearer",
+            )
             self.end_headers()
             return
         self.user, self.role = user

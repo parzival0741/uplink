@@ -1,3 +1,4 @@
+{{- if not (has .Values.auth.mode (list "jwt" "local")) }}{{ fail "invalid auth.mode" }}{{ end }}
 {{- $name := .Release.Name | trunc 48 | trimSuffix "-" }}
 apiVersion: v1
 kind: ConfigMap
@@ -98,6 +99,16 @@ spec:
                   name: {{ $.Values.existingSecret }}
                   key: DATABASE_URL
             {{- if ne $role "worker" }}
+            - name: UPLINK_AUTH
+              value: {{ $.Values.auth.mode | quote }}
+            {{- if eq $.Values.auth.mode "jwt" }}
+            - name: UPLINK_ISSUER
+              value: {{ required "issuer required" $.Values.auth.issuer | quote }}
+            - name: UPLINK_AUDIENCE
+              value: {{ required "audience required" $.Values.auth.audience | quote }}
+            - name: UPLINK_PUBLIC_KEY
+              value: /issuer/public.pem
+            {{- else }}
             {{- range $key := list "UPLINK_PASSWORD" "UPLINK_TOKEN" }}
             - name: {{ $key }}
               valueFrom:
@@ -106,12 +117,20 @@ spec:
                   key: {{ $key }}
                   optional: {{ eq $key "UPLINK_TOKEN" }}
             {{- end }}
+            {{- end }}
             {{- else }}
             - name: UPLINK_MIRROR
               value: /mirror
             {{- end }}
-          {{- if ne $role "api" }}
+          {{- $jwt := and (eq $.Values.auth.mode "jwt") (ne $role "worker") }}
+          {{- if or $jwt (ne $role "api") }}
           volumeMounts:
+            {{- if $jwt }}
+            - name: issuer
+              mountPath: /issuer
+              readOnly: true
+            {{- end }}
+            {{- if ne $role "api" }}
             - name: data
               mountPath: /app/data
               readOnly: {{ eq $role "worker" }}
@@ -119,7 +138,14 @@ spec:
             - name: mirror
               mountPath: /mirror
             {{- end }}
+            {{- end }}
       volumes:
+        {{- if $jwt }}
+        - name: issuer
+          secret:
+            secretName: {{ $.Values.auth.publicKeySecret }}
+        {{- end }}
+        {{- if ne $role "api" }}
         - name: data
           persistentVolumeClaim:
             claimName: {{ $.Values.storageClaim }}
@@ -127,6 +153,7 @@ spec:
         - name: mirror
           persistentVolumeClaim:
             claimName: {{ $.Values.mirrorClaim }}
+        {{- end }}
         {{- end }}
           {{- end }}
           {{- end }}
