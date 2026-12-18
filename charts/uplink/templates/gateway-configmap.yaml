@@ -1,0 +1,47 @@
+{{- $name := include "uplink.name" . }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-gateway
+data:
+  default.conf: |
+    limit_req_zone $binary_remote_addr zone=login:1m rate=10r/m;
+    server {
+      listen 8080;
+      server_tokens off;
+      client_header_timeout 15s;
+      client_body_timeout 120s;
+      client_max_body_size 0;
+      proxy_request_buffering off;
+      proxy_buffering off;
+      proxy_http_version 1.1;
+      proxy_read_timeout 600s;
+      proxy_send_timeout 600s;
+      add_header X-Frame-Options DENY always;
+      add_header X-Content-Type-Options nosniff always;
+      location = /session { limit_req zone=login burst=10 nodelay; proxy_pass http://{{ $name }}-api:8080; }
+      location = /inventory { proxy_pass http://{{ $name }}-transfer:8080; }
+      location = /registry-check { return 404; }
+      {{- if .Values.oci.enabled }}
+      location /v2/ {
+        set $registry_method $request_method;
+        auth_request /_uplink_registry;
+        proxy_set_header Authorization "";
+        proxy_set_header Cookie "";
+        proxy_set_header Host $http_host;
+        proxy_pass http://127.0.0.1:5000;
+      }
+      location = /_uplink_registry {
+        internal;
+        proxy_method GET;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header X-Registry-Path $request_uri;
+        proxy_set_header X-Registry-Method $registry_method;
+        proxy_pass http://{{ $name }}-transfer:8080/registry-check;
+      }
+      {{- end }}
+      location = /ready { return 200 'ready'; }
+      location ~ ^/(files|rpm|pypi|receive)/ { proxy_pass http://{{ $name }}-transfer:8080; }
+      location / { proxy_pass http://{{ $name }}-api:8080; }
+    }

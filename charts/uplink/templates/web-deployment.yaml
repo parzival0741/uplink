@@ -1,0 +1,77 @@
+{{- $name := include "uplink.name" . }}
+{{- $role := "web" }}
+{{- $id := printf "%s-%s" $name $role }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $id }}
+spec:
+  replicas: {{ index $.Values.replicas $role }}
+  selector:
+    matchLabels:
+      app: {{ $id }}
+  template:
+    metadata:
+      annotations:
+        checksum/gateway: {{ include (print $.Template.BasePath "/gateway-configmap.yaml") . | sha256sum }}
+      labels:
+        app: {{ $id }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: {{ $role }}
+          image: {{ .Values.webImage | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            {{- toYaml $.Values.resources | nindent 12 }}
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8080
+            timeoutSeconds: 5
+          volumeMounts:
+            - name: gateway
+              mountPath: /etc/nginx/conf.d
+          {{- if $.Values.oci.enabled }}
+        - name: registry
+          image: {{ $.Values.oci.image | quote }}
+          securityContext:
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          resources:
+            {{- toYaml $.Values.resources | nindent 12 }}
+          env:
+            - {name: REGISTRY_HTTP_ADDR, value: "127.0.0.1:5000"}
+            - {name: REGISTRY_HTTP_RELATIVEURLS, value: "true"}
+            - {name: REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY, value: "/store/registry"}
+            - {name: OTEL_TRACES_EXPORTER, value: "none"}
+            - name: REGISTRY_HTTP_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.oci.secret }}
+                  key: secret
+          volumeMounts:
+            - name: registry-data
+              mountPath: /store
+          {{- end }}
+      volumes:
+        {{- if $.Values.oci.enabled }}
+        - name: registry-data
+          persistentVolumeClaim:
+            claimName: {{ $.Values.storageClaim }}
+        {{- end }}
+        - name: gateway
+          configMap:
+            name: {{ $name }}-gateway

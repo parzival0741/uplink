@@ -1,0 +1,133 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "image",
+    "webImage",
+    "existingSecret",
+    "storageClaim",
+    "mirrorClaim",
+    "maxConnections",
+    "replicas",
+    "resources",
+    "auth",
+    "privateOrigins",
+    "oci"
+  ],
+  "properties": {
+    "image": {
+      "type": "string",
+      "minLength": 1
+    },
+    "webImage": {
+      "type": "string",
+      "minLength": 1
+    },
+    "existingSecret": {
+      "type": "string",
+      "minLength": 1
+    },
+    "storageClaim": {
+      "type": "string",
+      "minLength": 1
+    },
+    "mirrorClaim": {
+      "type": "string",
+      "minLength": 1
+    },
+    "maxConnections": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1024
+    },
+    "replicas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "web",
+        "api",
+        "transfer"
+      ],
+      "properties": {
+        "web": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "api": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "transfer": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "resources": {
+      "type": "object"
+    },
+    "auth": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "issuer",
+        "audience",
+        "publicKeySecret",
+        "secureCookie"
+      ],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "minLength": 1,
+          "enum": [
+            "local",
+            "jwt"
+          ]
+        },
+        "issuer": {
+          "type": "string",
+          "minLength": 0
+        },
+        "audience": {
+          "type": "string",
+          "minLength": 0
+        },
+        "publicKeySecret": {
+          "type": "string",
+          "minLength": 1
+        },
+        "secureCookie": {
+          "type": "boolean"
+        }
+      }
+    },
+    "privateOrigins": {
+      "type": "string",
+      "minLength": 0
+    },
+    "oci": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "image",
+        "secret"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "image": {
+          "type": "string",
+          "minLength": 1
+        },
+        "secret": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  },
+  "$schema": "http://json-schema.org/draft-07/schema#"
+}

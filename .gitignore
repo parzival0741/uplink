@@ -1,3 +1,7 @@
 data/
 __pycache__/
 .env
+.venv/
+.ruff_cache/
+*.tgz
+*.gpg

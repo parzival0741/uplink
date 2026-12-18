@@ -1,0 +1,72 @@
+# Deploy with Helm
+
+| Deployment | Default pods | Responsibility |
+| --- | ---: | --- |
+| web | 2 | Nginx routes console requests and streams requests without buffering artifact bodies. Optional Distribution sidecar handles OCI |
+| api | 2 | Console assets, catalog, users, properties and replication configuration |
+| transfer | 3 | File and package traffic, OCI authorization and tag inventory |
+| worker | 1 | Copies pending blobs and manifests to a separate volume |
+
+The transfer service talks directly to PostgreSQL and the shared filesystem. Known file URLs continue working during an API outage if the gateway, database and storage are available. Browsing and account changes require the API. The single worker uses Recreate to avoid concurrent manifest writers. A worker outage leaves pending copies in the catalog.
+
+## Prerequisites
+
+Use a dedicated PostgreSQL database with schema creation rights, an existing ReadWriteMany PVC named `uplink-data` supporting POSIX hard links, and a separate writable `uplink-mirror` PVC. Ensure UID/GID 10001 has write access. Provide a Secret named `uplink-config` in the release namespace with keys `DATABASE_URL` (PostgreSQL connection URI), `UPLINK_PASSWORD` and optionally `UPLINK_TOKEN`. Restart affected pods to pick up Secret changes. Chart values allow overriding resource names. The chart does not provision storage, PostgreSQL, credentials or ingress.
+
+## Build and install
+
+Run from a checkout with Docker, Make, kubectl and Helm. Set REGISTRY to a registry namespace you control and can pull from in the cluster. The images must be built and pushed first.
+
+```bash
+export REGISTRY=registry.example.org/team
+make push REGISTRY="$REGISTRY"
+make package
+helm upgrade --install uplink ./uplink-0.8.0.tgz \
+  --set-string image="$REGISTRY/uplink:0.8.0" \
+  --set-string webImage="$REGISTRY/uplink-web:0.8.0" --wait
+kubectl port-forward service/uplink-web 8080:8080
+```
+
+For loopback-only HTTP testing set `--set auth.secureCookie=false` on the initial install. Visit http://127.0.0.1:8080 and authenticate as admin. Keep access private. Configure TLS, access controls, rate limits and upload limits before network exposure. This preview uses Python's development HTTP server, limited request threads and direct database connections. Benchmark database connections, shared volume throughput and gateway capacity before scaling.
+
+Scale only the transfer tier with the same chart version.
+
+```bash
+helm upgrade uplink ./uplink-0.8.0.tgz --reuse-values --set replicas.transfer=8 --wait
+kubectl get deployments
+```
+
+
+## Choose configuration
+
+Use one reviewed values file per environment. Start from [cluster values](../examples/cluster-values.yaml) for an identity-aware gateway or [lab values](../examples/lab-values.yaml) for a private single node. The lab disables Secure cookies for a loopback tunnel. Never expose it to an untrusted network.
+
+| Setting | What to provide |
+|---|---|
+| image, webImage | Matching application and gateway tags built by make images |
+| existingSecret | Database URI and local bootstrap credentials. In JWT mode only the database URI is required here |
+| storageClaim, mirrorClaim | Existing encrypted PVC names. Keep the mirror separate |
+| replicas | Separate counts for web, api and transfer. Worker remains single-instance |
+| maxConnections | Active sockets per Python HTTP replica, default 32. Budget PostgreSQL and storage concurrency separately |
+| resources | Per-container requests and limits. Count the registry container when enabled |
+| auth | Follow [security setup](SECURITY.md) for the JWT public key, issuer and audience |
+| oci | Enable only after provisioning the [shared registry secret](OCI.md) |
+| privateOrigins | Exact trusted private HTTPS hosts and ports for upstream packages. Leave empty by default |
+
+## Preview and upgrade
+
+Review settings and ensure a recovery point exists before upgrading. Use a complete values file to keep settings reproducible.
+
+```sh
+helm lint charts/uplink --strict -f site-values.yaml
+helm template uplink charts/uplink -n uplink -f site-values.yaml
+helm upgrade --install uplink charts/uplink -n uplink -f site-values.yaml --atomic --wait
+kubectl -n uplink get deploy
+helm history uplink -n uplink
+```
+
+For an existing 0.7 release, plain --reuse-values can omit defaults introduced since installation. With Helm 3.17 the lab upgrade used --reset-then-reuse-values and explicit 0.8 image tags to merge defaults with saved overrides. Check the saved values first. Use an explicit file when removing old overrides. Use helm rollback with a reviewed previous revision only after confirming database compatibility. Helm rollback does not restore data.
+
+## Chart organization
+
+Chart templates separate gateway configuration, the web Deployment, shared backend Deployments and three Services. The gateway configuration checksum triggers a web rollout. Secret changes still require restarting affected deployments. A schema rejects misspelled settings and invalid types. Run make test-chart for the local/JWT and OCI combinations. See [Helm template practices](https://docs.helm.sh/docs/chart_best_practices/templates/) and [chart schema support](https://helm.sh/docs/topics/charts/).

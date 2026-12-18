@@ -1,0 +1,169 @@
+"""Run from project root with a fresh disposable PostgreSQL database."""
+
+import base64
+import http.client
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+if not os.getenv("DATABASE_URL"):
+    raise RuntimeError("Set DATABASE_URL to a disposable test database")
+servers = []
+tmp = tempfile.TemporaryDirectory()
+
+
+def start(role, port):
+    p = subprocess.Popen(
+        [sys.executable, "-m", "uplink"],
+        cwd=tmp.name,
+        env=dict(
+            {
+                k: v
+                for k, v in os.environ.items()
+                if k
+                not in ("PASSWORD_FILE", "TOKEN_FILE", "UPLINK_TOKEN", "UPLINK_MIRROR")
+            },
+            UPLINK_ROLE=role,
+            PORT=str(port),
+            UPLINK_PASSWORD="temporary",
+            UPLINK_SECURE_COOKIE="false",
+        ),
+    )
+    servers.append(p)
+    return p
+
+
+def request(
+    port, path, method="GET", body=None, auth="admin:testpassword", expected=200
+):
+    c = http.client.HTTPConnection("127.0.0.1", port)
+    c.request(
+        method,
+        path,
+        body,
+        {
+            "Authorization": "Basic " + base64.b64encode(auth.encode()).decode(),
+            "Content-Type": "application/json",
+        },
+    )
+    r = c.getresponse()
+    assert r.status == expected, (path, r.status)
+    return r.read()
+
+
+try:
+    api = start("api", 18080)
+    start("transfer", 18081)
+    start("transfer", 18082)
+    start("worker", 18083)
+    start("all", 18084)
+    time.sleep(2)
+    c = http.client.HTTPConnection("127.0.0.1", 18080)
+    c.request(
+        "POST",
+        "/session",
+        json.dumps(
+            dict(username="admin", password="temporary", replacement="testpassword")
+        ),
+        {"Content-Type": "application/json", "X-Uplink-Login": "1"},
+    )
+    assert json.loads(c.getresponse().read())["changed"]
+    request(18080, "/repos", "POST", '{"action":"create","names":["west","east"]}')
+    request(18080, "/repos", "POST", '{"action":"enable","names":["west","east"]}')
+    request(
+        18080,
+        "/users",
+        "POST",
+        '{"action":"save","name":"qa","password":"testing-test","role":"reader"}',
+    )
+    api.terminate()
+    api.wait()
+    for name in ["west", "east"]:
+        path = "/files/" + name + "/hello"
+        request(18081, path, "PUT", b"abc")
+        assert request(18082, path, auth="qa:testing-test") == b"abc"
+        request(18082, path, "PUT", b"bad", auth="qa:testing-test", expected=403)
+    time.sleep(3)
+    assert len(list(Path(tmp.name).glob("data/mirror/*/*.json"))) == 2
+    print("transfer OK")
+    with sync_playwright() as pw:
+        b = pw.chromium.launch()
+        page = b.new_page()
+        page.set_default_timeout(4500)
+        page.on("pageerror", lambda e: print(e))
+        page.on("dialog", lambda d: d.accept())
+        page.goto("http://127.0.0.1:18084/")
+
+        page.fill("#user", "admin")
+        page.fill("#pass", "testpassword")
+        page.click("#submit")
+
+        def click(label):
+            page.get_by_role("button", name=label, exact=True).click()
+
+        click("+ Create repositories")
+        page.fill("#names", "demo")
+        click("Create")
+        page.get_by_role("button", name="demo", exact=True).wait_for()
+        page.click("#groups")
+        click("+ New group")
+        page.fill("#team", "quality")
+        click("+ Add member")
+        page.fill("#people input", "qa")
+        click("Save group")
+        page.get_by_text("quality", exact=True).wait_for()
+        page.click("#policies")
+        page.locator("tr", has_text="demo").get_by_text("Edit policy").click()
+        page.select_option("#scope", "restricted")
+        click("+ Add permission")
+        page.select_option("#grants select:first-child", "Group")
+        page.fill("#grants input", "quality")
+        click("Save policy")
+        page.locator("tr", has_text="demo").get_by_text("Restricted").wait_for()
+        page.locator("tr", has_text="demo").get_by_text("Edit policy").click()
+        page.locator("#grants input").wait_for()
+        assert page.input_value("#grants input") == "quality"
+        page.get_by_text("Issue key", exact=True).first.click()
+        page.locator("#editor code").wait_for()
+        click("Done")
+        page.click("#integrations")
+        page.get_by_text("LDAP over TLS").wait_for()
+        page.click("#repos")
+        click("+ Create repositories")
+        page.fill("#names", "python-lab")
+        page.select_option("#kind", "pypi")
+        click("Create")
+        page.locator("tr", has_text="python-lab").get_by_text("Python · pip").wait_for()
+        click("demo")
+        click("↑ Upload artifact")
+        page.set_input_files(
+            "#file",
+            {"name": "alpha.txt", "mimeType": "text/plain", "buffer": b"file test"},
+        )
+        click("+ Add property")
+        page.get_by_placeholder("Key", exact=True).fill("release")
+        page.get_by_placeholder("Value", exact=True).fill("v1")
+        click("Upload")
+        page.get_by_text("release = v1").wait_for()
+        with page.expect_download() as d:
+            page.get_by_text("Download", exact=True).click()
+        assert d.value.path().read_bytes() == b"file test"
+        page.click("#users")
+        click("+ New user")
+        page.fill("#username", "demo-user")
+        page.fill("#password", "sample-strong-test")
+        click("Save")
+        page.get_by_text("demo-user").wait_for()
+        page.locator("tr", has_text="demo-user").get_by_text("Disable").click()
+        page.get_by_text("demo-user").wait_for(state="hidden")
+        print("browser OK")
+finally:
+    for p in servers:
+        p.terminate()
+        p.wait()

@@ -1,18 +1,28 @@
-image: uplink:0.7.0
-webImage: uplink-web:0.7.0
+# Build and publish both images before installing.
+image: uplink:0.8.0
+webImage: uplink-web:0.8.0
+
+# Pre-created Secret and PVC names in the release namespace.
 existingSecret: uplink-config
 storageClaim: uplink-data
 mirrorClaim: uplink-mirror
+
+# Scale each HTTP tier independently. The mirror uses one worker.
+maxConnections: 32
 replicas:
   web: 2
   api: 2
   transfer: 3
+
+# Per-container requests and limits, including the optional registry.
 resources:
   requests:
     cpu: 100m
     memory: 128Mi
   limits:
     memory: 512Mi
+
+# Use local credentials or JWT verification through a trusted gateway.
 auth:
   mode: local
   issuer: ""
@@ -21,6 +31,8 @@ auth:
   secureCookie: true
 # Exact private HTTPS upstream host:port pairs, comma separated.
 privateOrigins: ""
+
+# Optional Distribution sidecar. Secret key must be named secret.
 oci:
   enabled: false
   image: docker.io/library/registry:3.0.0

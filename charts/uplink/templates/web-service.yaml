@@ -1,0 +1,14 @@
+{{- $name := include "uplink.name" . }}
+{{- $role := "web" }}
+{{- $id := printf "%s-%s" $name $role }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $id }}
+spec:
+  selector:
+    app: {{ $id }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080

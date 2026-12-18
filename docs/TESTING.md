@@ -1,0 +1,33 @@
+# Endpoint and hardening checks
+
+## Integration tests
+
+Use `make test` with cryptography and PyJWT installed for TLS and token tests. Run `PYTHONPATH="$PWD/backend/src" python tests/integration/browser_sessions.py` with Playwright Chromium installed. To exercise pip and DNF, run `PYTHONPATH="$PWD/backend/src" python tests/integration/packages_live.py /path/to/package.rpm /path/to/packaging-25.0-py3-none-any.whl` with a trusted test RPM, pip, packaging, rpm, createrepo_c and DNF installed. Leave DATABASE_URL unset for these local tests.
+
+Use a fresh disposable PostgreSQL database only. The test writes example users, repositories and file records. Install psycopg[binary] and playwright into a virtual environment, then run `playwright install chromium`. With DATABASE_URL pointing at that empty database, run `PYTHONPATH="$PWD/backend/src" python tests/integration/integration.py` on an isolated test host. Ports 18080–18082 and 18084 must be free. The test stops the management API during transfers and exercises the console in all-in-one mode. It does not deploy Kubernetes.
+
+## Request coverage
+
+[The HTTP allowlist](../backend/src/uplink/http_policy.py) has 22 exact routes and four path prefixes. [The endpoint suite](../tests/unit/test_http.py) starts a real loopback listener with a temporary database. Its inventory check fails when a route is added without a matching test case. Every listed route gets an unsupported-method check. Expectations vary with the operation.
+
+| Surface | Automated checks |
+|---|---|
+| GET /, /sign-in, /console, /ready, five static assets | Exact status, fixed redirects and response headers |
+| POST /session, /logout | Malformed or anonymous requests, password rotation, tab replacement, expiry and logout through Chromium |
+| GET /me, /repos, /artifacts, /inventory | Anonymous denial and reader success |
+| GET /users, /access, /sources, /policies, /groups, /integrations | Admin success, anonymous denial and both reader and writer denial |
+| POST /repos, /users, /policies, /groups, /integrations | Anonymous and non-admin denial. Browser workflows exercise selected authorized changes |
+| /files/ | GET, HEAD and PUT. Check rejected replacement preserves original bytes and writer upload works |
+| /rpm/, /pypi/ | Anonymous GET and HEAD, plus separate real package client and offline workflows |
+| /receive/ | GET and PUT must use receiver credentials. Replica tests cover TLS, integrity and revocation |
+| GET /registry-check | Missing credentials, insufficient privileges and namespace policy tests. The public gateway blocks direct access |
+
+Additional checks cover duplicate sensitive headers, ambiguous lengths, invalid JSON shape, body size limits, cross-site writes, response headers and an occupied connection slot. The harness checks expected behavior on disposable systems. It does not certify every parameter, role permutation, browser, network policy or upstream dependency. Registry v2 traffic terminates in Distribution. Re-run [native client checks](OCI.md) after registry changes.
+
+## Build checks
+
+Install tests/requirements.txt in a virtual environment, then install Chromium with python -m playwright install chromium. With Helm and Make installed, run make check. The [GitHub Actions workflow](../.github/workflows/checks.yml) also provisions disposable PostgreSQL and runs split-service and recovery tests. Run the package fixture tests separately. Never point integration tests at a deployed catalog.
+
+The 0.8 local verification included 13 unit and HTTP tests, two chart tests covering four combinations and six invalid settings, browser sessions, PostgreSQL split services, offline pip and DNF, and a synthetic restore drill. k0s readiness and HTTP checks covered the deployed gateway. A live enterprise directory, a complete production recovery, full transport and network isolation, sustained overload and an independent security review remain open.
+
+References include the [OWASP authorization guidance](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html), [Kubernetes security checklist](https://kubernetes.io/docs/concepts/security/security-checklist/) and [GitHub Python test guidance](https://docs.github.com/en/actions/tutorials/build-and-test-code/python).
