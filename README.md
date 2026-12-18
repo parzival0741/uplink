@@ -1,8 +1,8 @@
 # Uplink
 
-Apache-2.0 artifact repository and browser console. **0.5 developer preview** hosts Python packages for pip, RPM repositories for DNF and generic files.
+Apache-2.0 artifact repository and browser console. **0.6 developer preview** hosts Python packages for pip, RPM repositories for DNF and generic files.
 
-[Package setup and policies](OPERATIONS.md) · [Replication](REPLICATION.md) · [Architecture diagrams](ARCHITECTURE.md) · [Work queue](ROADMAP.md)
+[Remote and virtual repositories](REMOTE.md) · [Package setup and policies](OPERATIONS.md) · [Replication](REPLICATION.md) · [Architecture diagrams](ARCHITECTURE.md) · [Work queue](ROADMAP.md)
 
 ## Console
 
@@ -34,9 +34,9 @@ Run from a checkout with Docker, Make, kubectl and Helm. Set REGISTRY to a regis
 export REGISTRY=registry.example.org/team
 make push REGISTRY="$REGISTRY"
 make package
-helm upgrade --install uplink ./uplink-0.5.0.tgz \
-  --set-string image="$REGISTRY/uplink:0.5.0" \
-  --set-string webImage="$REGISTRY/uplink-web:0.5.0" --wait
+helm upgrade --install uplink ./uplink-0.6.0.tgz \
+  --set-string image="$REGISTRY/uplink:0.6.0" \
+  --set-string webImage="$REGISTRY/uplink-web:0.6.0" --wait
 kubectl port-forward service/uplink-web 8080:8080
 ```
 
@@ -45,19 +45,19 @@ For loopback-only HTTP testing set `--set auth.secureCookie=false` on the initia
 Scale only the transfer tier with the same chart version.
 
 ```bash
-helm upgrade uplink ./uplink-0.5.0.tgz --reuse-values --set replicas.transfer=8 --wait
+helm upgrade uplink ./uplink-0.6.0.tgz --reuse-values --set replicas.transfer=8 --wait
 kubectl get deployments
 ```
 
 ## Local evaluation
 
-Python 3.11+ runs all roles together with SQLite by default. Install packaging for Python indexes and the rpm and createrepo_c executables for RPM hosting. The container includes all three. This is a separate catalog from the Kubernetes database. No migration is performed.
+Python 3.11+ runs all roles together with SQLite by default. Install packaging, defusedxml and zstandard for package indexes and the rpm and createrepo_c executables for RPM hosting. The container includes all three. This is a separate catalog from the Kubernetes database. No migration is performed.
 ## Start
 
 ```bash
 git clone https://github.com/parzival0741/uplink.git
 cd uplink
-python3 -m pip install packaging==25.0
+python3 -m pip install packaging==25.0 zstandard==0.25.0 defusedxml==0.7.1
 python3 -m unittest
 export UPLINK_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
 echo "$UPLINK_PASSWORD"
@@ -80,7 +80,7 @@ curl -fu admin "$base/repos?q=rel"
 curl -fu admin -H 'Content-Type: application/json' -d '{"action":"remove","names":["releases"]}' "$base/repos"
 ```
 
-PUT needs Content-Length. Replacing a path replaces its string metadata too. GET returns X-Metadata and a SHA-256 ETag. POST /repos accepts create, enable or remove (replication only). GET /repos returns rows of name, enabled flag and unsynced count, including one lookahead row. Pass the last displayed name as after.
+PUT needs Content-Length. Replacing a path replaces its string metadata too. GET returns X-Metadata and a SHA-256 ETag. POST /repos accepts create, settings, enable or remove (replication only). GET /repos returns rows of name, enabled flag and unsynced count, including one lookahead row. Pass the last displayed name as after.
 
 ## Storage and credentials
 

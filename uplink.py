@@ -10,6 +10,7 @@ import shutil
 import sqlite3
 import tempfile
 import transfers
+import sources, upstream
 import policies
 import sessions
 from sessions import (
@@ -66,6 +67,7 @@ def init():
         """
         schema += (
             policies.SCHEMA
+            + sources.SCHEMA
             + """
         create table if not exists projects(repo text,path text,project text,primary key(repo,path));
         create index if not exists by_project on projects(repo,project);
@@ -85,7 +87,7 @@ def init():
             )
 
 
-def configure(names, action, guard=None, kind="generic"):
+def configure(names, action, guard=None, kind="generic", options=None):
     if kind not in ("generic", "pypi", "rpm"):
         raise ValueError
     if not names or any(
@@ -111,10 +113,20 @@ def configure(names, action, guard=None, kind="generic"):
                     != kind
                 ):
                     raise policies.Conflict
+                sources.save(db, name, kind, options or {}, bool(created.rowcount))
+        elif action == "settings" and len(names) == 1:
+            row = db.execute(
+                "select kind from formats where repo=?", (names[0],)
+            ).fetchone()
+            if not row:
+                raise LookupError
+            sources.save(db, names[0], row[0], options, False)
         else:
             if action not in ("enable", "remove"):
                 raise ValueError
             for name in names:
+                if sources.config(db, name)["mode"] != "hosted":
+                    raise ValueError
                 if not db.execute(
                     "update repos set enabled=? where name=?",
                     (int(action == "enable"), name),
@@ -224,6 +236,8 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
             return self.reply(True)
         try:
             self.dispatch()
+        except upstream.Unavailable:
+            self.send_error(502)
         except policies.Forbidden:
             self.send_error(403)
         except policies.Conflict:
@@ -295,7 +309,7 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
         self.user, self.role = user
         target = path
         if self.role != "admin" and (
-            target in ("/users", "/policies")
+            target in ("/users", "/policies", "/sources")
             or self.command == "POST"
             or (self.command == "PUT" and self.role != "writer")
         ):
@@ -334,7 +348,11 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
             if not isinstance(body["names"], list):
                 raise ValueError
             configure(
-                body["names"], body["action"], self.guard, body.get("kind", "generic")
+                body["names"],
+                body["action"],
+                self.guard,
+                body.get("kind", "generic"),
+                body,
             )
             return self.reply(True)
         with closing(connect()) as db:
@@ -347,23 +365,20 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
                             "select name,role from accounts where name!='admin' order by name"
                         ).fetchall()
                     )
+                if url.path == "/sources":
+                    return self.reply(sources.config(db, query["repo"][0]))
                 if url.path == "/policies":
                     return self.reply(policies.describe(db, query["repo"][0]))
                 if url.path == "/artifacts":
                     policies.check(db, query["repo"][0], self.user, self.role)
-                    rows = db.execute(
-                        """select path,digest,metadata from files where repo=? and path>? and path like ? order by path limit 101""",
-                        (
-                            query["repo"][0],
-                            query.get("after", [""])[0],
-                            "%" + query.get("q", [""])[0] + "%",
-                        ),
-                    )
+                    items = sources.members(db, query["repo"][0], self)
                     return self.reply(
-                        [
-                            [path, digest, json.loads(meta)]
-                            for path, digest, meta in rows
-                        ]
+                        sources.artifacts(
+                            db,
+                            items,
+                            query.get("after", [""])[0],
+                            query.get("q", [""])[0],
+                        )
                     )
             if self.command == "GET" and url.path == "/repos":
                 return self.reply(

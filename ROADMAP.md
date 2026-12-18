@@ -13,3 +13,7 @@
 ## 0.5 progress
 
 Implemented the first four slices for local hosting. Tested pip downloads, DNF queries, policy editing, JWT verification, key revocation and HTTPS delivery. Remote replication is a one-shot sender. Next prioritize signed RPM metadata, automated rotation, audit history, bounded background indexing and authenticated upstream caching. See OPERATIONS.md and REPLICATION.md for limits.
+
+## 0.6 progress
+
+Hosted, remote and virtual modes now support pip and DNF. The first cache release targets anonymous HTTPS upstreams and primary RPM metadata. Next add upstream credential references, bounded cache eviction, indexing metrics and signed snapshot promotion.

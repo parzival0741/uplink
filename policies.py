@@ -45,8 +45,8 @@ def repositories(db, user, role, after, search):
     return db.execute(
         """select name,enabled,
         (select count(*) from files where repo=name and copied=0),kind,restricted,
-        case when ?='admin' or (?='writer' and (restricted=0 or level='writer')) then 1 else 0 end
-        from repos join formats on formats.repo=name left join grants on grants.repo=name and subject=?
+        case when ?='admin' or (?='writer' and (restricted=0 or level='writer')) then 1 else 0 end,mode
+        from repos join sources on sources.repo=name join formats on formats.repo=name left join grants on grants.repo=name and subject=?
         where name>? and name like ? and (?='admin' or restricted=0 or level is not null)
         order by name limit 101""",
         (role, role, user, after, "%" + search + "%", role),
@@ -105,6 +105,13 @@ def change(db, body):
     table = "clients" if body.get("purpose") == "download" else "receivers"
     db.execute(f"delete from {table} where repo=?", (repo,))
     if body["action"] == "rotate":
+        if (
+            table == "receivers"
+            and not db.execute(
+                "select 1 from sources where repo=? and mode='hosted'", (repo,)
+            ).fetchone()
+        ):
+            raise ValueError
         key = secrets.token_urlsafe(32)
         expires = int(time.time()) + 86400
         db.execute(

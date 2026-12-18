@@ -12,3 +12,6 @@
 !index.css
 !signin.js
 !signin.css
+!upstream.py
+!sources.py
+!indexes.py

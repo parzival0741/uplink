@@ -127,7 +127,7 @@ function go(v, r = repo) {
 }
 function update() {
   $("count").textContent = selected.size + " selected across pages";
-  const boxes = [...document.querySelectorAll("tbody input")];
+  const boxes = [...document.querySelectorAll("tbody input:not(:disabled)")];
   if ($("all"))
     $("all").checked = boxes.length > 0 && boxes.every((b) => b.checked);
 }
@@ -158,7 +158,7 @@ async function load() {
       all.setAttribute("aria-label", "Select page");
       all.onchange = () => {
         const checked = all.checked;
-        document.querySelectorAll("tbody input").forEach((b) => {
+        document.querySelectorAll("tbody input:not(:disabled)").forEach((b) => {
           b.checked = checked;
           b.onchange();
         });
@@ -173,7 +173,7 @@ async function load() {
         ? ["Account", "Role", "Actions"]
         : ["Repository", "Format", "Replication", "Pending copies", ""])
       h.append(el("th", label));
-    for (const [name, a, b, kind, restricted, write] of list.slice(
+    for (const [name, a, b, kind, restricted, write, mode] of list.slice(
       0,
       users ? list.length : 100,
     )) {
@@ -201,6 +201,7 @@ async function load() {
         if (bulk) {
           const box = el("input");
           box.type = "checkbox";
+          box.disabled = mode !== "hosted";
           box.checked = selected.has(name);
           box.setAttribute("aria-label", name);
           box.onchange = () => {
@@ -211,20 +212,23 @@ async function load() {
         }
         const open = () => {
           format = kind;
-          writable = !!write;
+          writable = !!write && mode === "hosted";
           go("artifacts", name);
         };
         cell(el("button", name, "link", open));
-        cell(formats[kind]);
-        cell(a ? el("mark", "Enabled") : "Off");
+        cell(el("div", formats[kind]), el("small", mode));
+        cell(mode !== "hosted" ? "—" : a ? el("mark", "Enabled") : "Off");
         cell(a ? String(b) : "—");
         cell(
           el("button", "Browse →", "link", open),
           ...(admin
             ? [
+                ...(mode !== "hosted"
+                  ? [el("button", "Settings", "", () => settings(name, kind))]
+                  : []),
                 "　",
                 el("button", restricted ? "Restricted" : "Policy", "", () =>
-                  policy(name),
+                  policy(name, mode),
                 ),
               ]
             : []),
@@ -286,7 +290,7 @@ function edit(title, fields, submit, label = "Save") {
   };
   $("modal").showModal();
 }
-async function policy(name) {
+async function policy(name, mode) {
   try {
     const state = await api("/policies?repo=" + encodeURIComponent(name));
     const update = (fields) =>
@@ -332,6 +336,7 @@ async function policy(name) {
       ["download", "Package downloads", state.clientExpires],
       ["receive", "Receive replicas", state.expires],
     ]) {
+      if (mode !== "hosted" && purpose === "receive") continue;
       const active = expires > Date.now() / 1000;
       $("keys").append(
         el(
@@ -397,22 +402,113 @@ async function policy(name) {
   }
 }
 
-function create() {
+async function settings(name, kind) {
+  try {
+    create(await api("/sources?repo=" + encodeURIComponent(name)), name, kind);
+  } catch (e) {
+    message(e.message, true);
+  }
+}
+function create(config = null, name = "", kind = "generic") {
+  const editing = !!config;
   edit(
-    "Create repositories",
-    '<label>Names, separated by commas<input id=names required placeholder="releases, snapshots"></label><label>Artifact type<select id=kind><option value=generic>Generic files</option><option value=pypi>Python · pip</option><option value=rpm>RPM · DNF</option></select></label><small>Lowercase letters, numbers, dots, underscores and hyphens</small>',
+    editing ? "Settings · " + name : "Create repositories",
+    `
+ <label>Names, separated by commas<input id=names required placeholder="releases, snapshots"></label>
+ <label>Artifact type<select id=kind><option value=generic>Generic files</option><option value=pypi>Python · pip</option><option value=rpm>RPM · DNF</option></select></label>
+ <label>Repository mode<select id=mode><option value=hosted>Hosted · internal uploads</option><option value=remote>Remote · cache on demand</option><option value=virtual>Virtual · combine repositories</option></select></label>
+ <div id=remote hidden><label>Upstream HTTPS URL<input type=url id=origin></label>
+ <p id=example></p><label><span><input type=checkbox id=offline> Cache only · skip upstream requests</span></label></div>
+ <div id=virtual hidden><label>Find matching repositories<input id=matchRepo placeholder="Filter by name" autocomplete=off></label><div id=candidates></div><label>Member repository names<input id=members placeholder="internal, upstream"></label><p>Use comma-separated hosted or remote names of the same format. Internal projects take priority.</p></div>
+ <small id=note>Lowercase letters, numbers, dots, underscores and hyphens</small>`,
     async () => {
-      await api("/repos", {
-        action: "create",
-        kind: $("kind").value,
-        names: $("names")
+      const mode = $("mode").value;
+      const parse = (id) =>
+        $(id)
           .value.split(",")
-          .map((x) => x.trim()),
+          .map((v) => v.trim());
+      await api("/repos", {
+        action: editing ? "settings" : "create",
+        kind: $("kind").value,
+        mode,
+        names: parse("names"),
+        origin: $("origin").value,
+        members: parse("members"),
+        offline: $("offline").checked,
+        revision: config?.revision,
       });
       go("repos");
     },
-    "Create",
+    editing ? "Save settings" : "Create",
   );
+  $("kind").value = kind;
+  $("names").value = name;
+  $("mode").value = config?.mode || "hosted";
+  $("origin").value = config?.origin || "";
+  $("members").value = config?.members.join(", ") || "";
+  $("offline").checked = !!config?.offline;
+  for (const id of ["kind", "names", "mode", "origin"])
+    $(id).disabled = editing;
+  let searchRevision = 0;
+  async function candidates() {
+    const revision = ++searchRevision;
+    const box = $("candidates");
+    box.replaceChildren();
+    const kind = $("kind").value;
+    if ($("mode").value !== "virtual") return;
+    const selected = () =>
+      new Set(
+        $("members")
+          .value.split(",")
+          .map((x) => x.trim())
+          .filter(Boolean),
+      );
+    let after = "",
+      count = 0;
+    try {
+      do {
+        const rows = await api(
+          "/repos?" + new URLSearchParams({ q: $("matchRepo").value, after }),
+        );
+        if (revision !== searchRevision || box !== $("candidates")) return;
+        for (const [member, , , type, , , mode] of rows.slice(0, 100)) {
+          if (kind !== type || mode === "virtual" || selected().has(member))
+            continue;
+          const add = el("button", "+ " + member + " · " + mode, "", () => {
+            $("members").value = [...selected(), member].join(", ");
+            add.remove();
+          });
+          add.type = "button";
+          box.append(add, " ");
+          if (++count === 6) return;
+        }
+        after = rows.length > 100 ? rows[99][0] : "";
+      } while (after);
+      if (!count) box.textContent = "No additional matching repositories.";
+    } catch (e) {
+      box.textContent = e.message;
+    }
+  }
+  $("matchRepo").oninput = candidates;
+  function sync() {
+    const generic = $("kind").value === "generic";
+    if (generic) $("mode").value = "hosted";
+    $("mode").disabled = generic || editing;
+    const mode = $("mode").value;
+    for (const id of ["remote", "virtual"]) $(id).hidden = id !== mode;
+    candidates();
+    $("origin").required = mode === "remote";
+    $("members").required = mode === "virtual";
+    $("example").textContent =
+      $("kind").value === "pypi"
+        ? "Use the Simple index root, e.g. https://pypi.org/simple/"
+        : "Use a repository root containing repodata/repomd.xml.";
+    $("note").textContent = editing
+      ? "To change upstream identity, create a new remote."
+      : "Names must begin with a lowercase letter or number.";
+  }
+  $("kind").onchange = $("mode").onchange = sync;
+  sync();
 }
 async function change(action) {
   const names = [...selected];

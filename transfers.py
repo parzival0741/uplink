@@ -10,6 +10,7 @@ from contextlib import closing
 from urllib.parse import unquote, urlsplit
 
 import packages
+import indexes, sources, upstream
 import policies
 
 
@@ -123,6 +124,11 @@ def serve(h, connect, root):
 
     with closing(connect()) as db:
         kind = authorize(db)
+        mode = sources.config(db, repo)["mode"]
+        if (receive or write) and mode != "hosted":
+            raise policies.Forbidden
+        if mode != "hosted":
+            items = sources.members(db, repo, h)
         if receive:
             if h.command == "GET" and name is None:
                 return h.reply(True)
@@ -136,7 +142,11 @@ def serve(h, connect, root):
             simple = re.fullmatch(r"simple(?:/([^/]+))?/?", name)
             if not simple:
                 raise LookupError
-            data = packages.simple(db, repo, simple[1])
+            data = (
+                packages.simple(db, repo, simple[1])
+                if mode == "hosted"
+                else indexes.simple(db, root, repo, items, simple[1])
+            )
             h.send_response(200)
             h.send_header("Content-Type", "text/html; charset=utf-8")
             h.send_header("Content-Length", str(len(data)))
@@ -145,7 +155,11 @@ def serve(h, connect, root):
                 h.wfile.write(data)
             return
         if protocol == "rpm" and name.startswith("repodata/"):
-            file = packages.rpm_index(db, root, repo, name[9:])
+            file = (
+                packages.rpm_index(db, root, repo, name[9:])
+                if mode == "hosted"
+                else indexes.rpm_index(db, root, repo, items, name[9:])
+            )
             db.close()
             return download(h, file)
         if write:
@@ -171,8 +185,27 @@ def serve(h, connect, root):
             )
         if h.command not in ("GET", "HEAD"):
             raise LookupError
+        owner = repo
+        if mode != "hosted":
+            owner, digest, url = indexes.locate(db, root, items, kind, name)
+            existing = db.execute(
+                "select digest from files where repo=? and path=?", (owner, name)
+            ).fetchone()
+            if not existing:
+                if not url:
+                    raise LookupError
+                db.commit()
+
+                def guard(tx):
+                    authorize(tx)
+                    if items != sources.members(tx, repo, h):
+                        raise policies.Conflict
+
+                upstream.cache(connect, root, owner, name, url, digest, guard)
+            elif digest != existing[0]:
+                raise policies.Conflict
         row = db.execute(
-            "select digest,metadata from files where repo=? and path=?", (repo, name)
+            "select digest,metadata from files where repo=? and path=?", (owner, name)
         ).fetchone()
         if not row:
             raise LookupError

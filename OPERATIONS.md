@@ -15,7 +15,7 @@ curl -fu publisher -T demo-1.0-1.noarch.rpm "$base/files/linux/demo-1.0-1.noarch
 python -m pip install --index-url "$base/pypi/wheels/simple/" demo==1.0
 ```
 
-Use the [Python Simple Repository API](https://packaging.python.org/en/latest/specifications/simple-repository-api/) with a pip credential helper or a protected netrc entry for the host. Supply one index for this example. Wheels and correctly named .tar.gz or .zip source archives are supported. Validation checks filenames and basic structure. No Twine publish endpoint, upstream proxy, vulnerability scanning or package provenance verification is included.
+Use the [Python Simple Repository API](https://packaging.python.org/en/latest/specifications/simple-repository-api/) with a pip credential helper or a protected netrc entry for the host. Supply one index for this example. Wheels and correctly named .tar.gz or .zip source archives are supported. Validation checks filenames and basic structure. For remote caches and aggregation see [remote repositories](REMOTE.md). No Twine publish endpoint, vulnerability scanning or package provenance verification is included.
 
 Example DNF configuration for a publisher whose RPM signing key you have verified separately. Protect the file containing credentials and substitute actual values. See [DNF configuration reference](https://dnf.readthedocs.io/en/latest/conf_ref.html).
 

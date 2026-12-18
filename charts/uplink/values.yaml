@@ -1,5 +1,5 @@
-image: uplink:0.5.0
-webImage: uplink-web:0.5.0
+image: uplink:0.6.0
+webImage: uplink-web:0.6.0
 existingSecret: uplink-config
 storageClaim: uplink-data
 mirrorClaim: uplink-mirror
@@ -19,3 +19,5 @@ auth:
   audience: ""
   publicKeySecret: uplink-issuer
   secureCookie: true
+# Exact private HTTPS upstream host:port pairs, comma separated.
+privateOrigins: ""

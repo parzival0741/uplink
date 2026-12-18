@@ -63,3 +63,24 @@ RPM metadata is generated on the first index request after the set of files chan
 Keep Python for the catalog and protocol adapters while the model changes quickly. Replace the development HTTP server with a bounded production service and database pool before exposing it. Measure throughput, tail latency, CPU, memory and open database connections under concurrent transfers before rewriting. If transfer workers saturate first, compare Go streaming against the same clients and storage. A faster language will not fix shared volume contention or serial RPM indexing.
 
 HTML is the browser document format. Separate CSS and JavaScript are adequate for the current console. TypeScript becomes useful as policy and package forms share more state. Keep the authorization decisions on the server regardless of the UI framework.
+
+## Remote package request
+
+```mermaid
+flowchart TD
+  A[pip or DNF] --> B[Virtual repository]
+  B --> C{Allowed on every member?}
+  C -->|No| D[403]
+  C -->|Yes| E{Hosted package?}
+  E -->|Yes| F[Stream local blob]
+  E -->|No| G{Cached file?}
+  G -->|Yes| F
+  G -->|No| H{Origin reachable and enabled?}
+  H -->|No| I[Unavailable]
+  H -->|Yes| J[Verify TLS, SHA-256 and format]
+  J -->|Pass| K[Publish immutable cache entry]
+  J -->|Fail| I
+  K --> F
+```
+
+sources.py stores the mode, immutable origin identity and ordered membership. indexes.py builds client-facing metadata from hosted content and shared upstream snapshots. upstream.py checks outbound destinations and streams responses into temporary storage. A per-digest lock avoids duplicate downloads across transfer pods. See [configuration and limits](REMOTE.md).

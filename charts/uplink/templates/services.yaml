@@ -94,6 +94,10 @@ spec:
           env:
             - name: UPLINK_ROLE
               value: {{ $role }}
+            {{- if eq $role "transfer" }}
+            - name: UPLINK_PRIVATE_ORIGINS
+              value: {{ default "" $.Values.privateOrigins | quote }}
+            {{- end }}
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
