@@ -1,26 +1,63 @@
 # Backup and recovery
 
-**Current status** — The chart does not schedule backups. Operators must run the [cold backup utility](../scripts/recovery.sh) or use their own coordinated database and volume protection. The single-node lab has no scheduled Uplink backup job. Replication can propagate changes and covers selected artifacts only. It cannot reconstruct the catalog or an earlier point in time.
+## Configure online snapshots
 
-## Recovery set
+The [secure example](../examples/secure-values.yaml) enables the backup worker. It requires a dedicated backup claim and a Secret with a key named key. Use a high-entropy, single-line random value. Keep an escrowed copy off-cluster. The API cannot reveal the key or write to arbitrary host paths.
+
+1. Open **Backups → Configure** as an administrator. Enter a lowercase folder such as production. This resolves to /backups/production on the configured volume. To change the physical destination, change backup.claim in Helm.
+2. Choose automatic backups, an interval of one, six, twelve or twenty-four hours and an anchor time in UTC. For example, a six-hour interval anchored at 02:15 runs at 02:15, 08:15, 14:15 and 20:15 UTC.
+3. Choose how many successful snapshots to retain in that folder, from 1 to 365. Select **Save schedule**. Defaults are manual only, daily at 02:00 UTC and seven successful snapshots.
+4. Choose **Back up now** and check the result. Size storage for the retained archives plus the next full archive and a catalog dump. Test restoration before discarding another source of recovery.
+
+The worker checks every five seconds. It serializes backup jobs, coalesces missed intervals and marks interrupted jobs failed at restart. Retention removes known older archives in the current folder only after a new archive succeeds. Changing folders leaves earlier archives intact. Review the history after a failed run. A failed cleanup may require operator attention.
 
 ```mermaid
-flowchart LR
-  A[Stop writes and background work] --> B[PostgreSQL custom dump]
-  A --> C[Artifact volume including registry and cache]
-  A --> D[Mirror volume]
-  B --> E[Encrypted archive]
-  C --> E
-  D --> E
-  E --> F[Independent immutable storage]
-  F --> G[Isolated restore and digest checks]
-  H[Escrowed keys and deployment configuration] --> G
-  G --> I[Client and permission checks before cutover]
+sequenceDiagram
+  participant A as Admin or timer
+  participant W as Backup worker
+  participant P as PostgreSQL
+  participant S as Package and registry storage
+  participant V as Backup volume
+  A->>W: Queue one job
+  W->>P: Export repeatable-read snapshot
+  P-->>W: Catalog dump and file digests
+  W->>S: Read immutable bytes and registry files
+  W->>V: Stream encrypted temporary archive
+  alt Registry tags unchanged and encryption complete
+    W->>V: Publish archive then expire older copies
+    W->>P: Record completion
+  else Capture failed or tag changed
+    W->>P: Record failure and keep earlier copies
+  end
 ```
 
-The tool targets a dedicated PostgreSQL database with Uplink tables in public, plus two mounted POSIX volumes. It includes accounts, password verifiers, groups, policies, metadata, registry files and mirror contents. It excludes active sessions, download keys and replica receiver keys. Reissue them after recovery. Separately protect deployment values, image versions, PostgreSQL roles, Kubernetes secrets, TLS material, disk keys and the backup passphrase. SQLite evaluation installs are outside this procedure.
+Application writes continue. The database dump and referenced package digests share a [PostgreSQL snapshot](https://www.postgresql.org/docs/current/app-pgdump.html). The worker reads full content, including package bytes from the configured blob provider. The registry has a separate consistency boundary. The worker compares current tag links before and after reading it, excludes in-flight uploads and fails the job if the tag map differs. This does not provide an atomic cross-store snapshot. For a coordinated freeze across every registry operation use storage snapshots or the cold procedure below.
 
-## Cold backup
+The backup includes accounts, password verifiers, policies, package metadata, immutable bytes, upstream metadata, registry storage and the mirror. It excludes sessions, machine keys, telemetry history and job history. Secrets, external database roles, provider credentials, deployment configuration and CA keys require independent protection. Encrypt the backup volume because pg_dump uses temporary plaintext staging. The exported file is GnuPG AES-256 encrypted.
+
+## Restore an online archive to a new k0s release
+
+1. Use an isolated namespace and a new PostgreSQL database named with a restore prefix. Use a database role with schema creation rights, distinct empty data and mirror directories, a read-only copy of the archive volume, the original backup key, and matching certificate trust. Do not run application pods against this target yet.
+2. Adapt the [restore Job](../examples/restore-job.yaml) with the correct image, claims, archive path, Secret names and database trust bundle. Copy the selected archive to source.gpg if using the sample path. When using object storage supply the target backend settings to the Job. Select an empty destination separate from the live container or bucket.
+3. Run the Job and check its completion before installing the new release.
+
+```bash
+kubectl -n recovery apply -f examples/restore-job.yaml
+kubectl -n recovery wait --for=condition=complete job/uplink-restore --timeout=60m
+kubectl -n recovery logs job/uplink-restore
+helm upgrade --install recovery charts/uplink -n recovery -f recovery-values.yaml --atomic --wait
+```
+
+The Job verifies GnuPG integrity before restoring PostgreSQL, checks SHA-256 on catalog bytes and registry blobs, verifies machine credentials were omitted, disables the restored schedule and marks replicated repositories for mirror reconciliation. If any check fails, quarantine the partial target. Retry with fresh volumes and a new empty database. Keep the source serving until the new deployment passes client tests.
+
+4. Check users and groups, download known packages with clean clients, compare image and chart digests, confirm read-only policies and verify mirror state. Reissue machine keys. Approve any replication destinations and new backup schedule separately. Change DNS only after a successful review.
+5. Export independently protected copies to a distinct failure domain. Local retention cannot protect against loss of the node or theft of administrator credentials. Periodically rehearse recovery and measure completed restore time. See [CISA guidance](https://www.cisa.gov/stopransomware/ransomware-guide) and [the lab results](VERIFICATION.md).
+
+## Legacy cold archives
+
+The following procedure uses scripts/recovery.sh and a different archive layout. Use it only with its matching restore command. The script assumes PostgreSQL and filesystem package storage. Cloud object data is outside those cold archives.
+
+### Create a cold archive
 
 1. Drain ingress, finish uploads and stop all web, API, transfer, worker and external writes. Confirm all pods have terminated. Keep PostgreSQL available. Record replica counts and image versions. The script requires an operator acknowledgment and cannot freeze the cluster.
 2. Use a trusted host with Bash, GNU tar and coreutils, GnuPG and matching PostgreSQL clients. Use protected PostgreSQL credentials such as a mode 0600 passfile. Alternatively set POSTGRES_POD and NAMESPACE for kubectl exec in a database pod with local authentication. Use a securely generated high-entropy single-line key file from a secret store.
@@ -38,7 +75,7 @@ sha256sum -c "$archive.sha256"
 
 Restart the recorded workloads and check readiness. Copy completed archives to independent, immutable storage with restricted credentials. Protect the checksum separately. Monitor job failures, capacity and time since last verified backup. Failed or interrupted runs can leave sensitive staging files or incomplete output. Inspect before reuse.
 
-## Restore in isolation
+### Restore a cold archive
 
 Verify the trusted archive and checksum first. Never restore an untrusted PostgreSQL dump. Use an empty, separately provisioned database named restore_* and a nonexistent destination directory. Use the same protected staging and key settings. Disable outbound replication and external sign-in during review.
 
@@ -49,10 +86,3 @@ bash scripts/recovery.sh restore "$archive"
 
 The script checks archive integrity, restores the dump in one transaction, compares catalog row counts and verifies the SHA-256 of every distinct catalog file. On failure quarantine the partial restore and retry with fresh targets. Provision the correct UID, GID and permissions for recovered storage before mounting it. Check accounts and grants, reissue machine keys, test known downloads with pip, DNF, Helm and container clients, compare registry digests, and check mirror manifests. Record elapsed time and data loss before approving any cutover.
 
-## Maintenance plan
-
-Proposed starting targets pending owner approval are daily backups, 30 daily and 12 monthly recovery points, and a quarterly isolated restore. No automatic expiry is enabled. Maintain an offline copy with independently protected keys. For smaller recovery windows add PostgreSQL base backups and continuous WAL archiving coordinated with versioned artifact snapshots. A logical dump alone cannot provide point-in-time recovery.
-
-[Recovery drill](../tests/integration/recovery.sh) uses disposable PostgreSQL and synthetic data. It verifies byte comparisons, expired credential exclusion, damaged archive rejection and overwrite refusal. It does not restore the running lab.
-
-See [PostgreSQL dump guidance](https://www.postgresql.org/docs/current/app-pgdump.html), [continuous archiving](https://www.postgresql.org/docs/current/continuous-archiving.html) and [CISA recovery guidance](https://www.cisa.gov/stopransomware/ransomware-guide).

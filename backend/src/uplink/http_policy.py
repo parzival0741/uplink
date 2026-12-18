@@ -4,6 +4,13 @@ from http.server import ThreadingHTTPServer
 from threading import BoundedSemaphore
 
 ROUTES = {
+    "/policy-editor.js": "GET",
+    "/backups.js": "GET",
+    "/monitoring.js": "GET",
+    "/manage.js": "GET",
+    "/backups": "GET POST",
+    "/rules": "GET POST",
+    "/metrics": "GET",
     "/": "GET",
     "/sign-in": "GET",
     "/console": "GET",
@@ -28,6 +35,8 @@ ROUTES = {
     "/registry-check": "GET",
 }
 PREFIXES = {
+    "/deb/": "GET HEAD",
+    "/maven/": "GET HEAD",
     "/files/": "GET HEAD PUT",
     "/pypi/": "GET HEAD",
     "/rpm/": "GET HEAD",
@@ -70,6 +79,10 @@ class LimitedServer(ThreadingHTTPServer):
 
     def process_request_thread(self, request, client_address):
         try:
+            if getattr(self, "tls", None):
+                request = self.tls.wrap_socket(
+                    request, server_side=True, do_handshake_on_connect=False
+                )
             super().process_request_thread(request, client_address)
         finally:
             self.slots.release()

@@ -1,4 +1,4 @@
-const adminViews = ["policies", "groups", "integrations"];
+const adminViews = ["policies", "groups", "integrations", "backups", "metrics"];
 document.getElementById("modal").onclose = () => {
   if (!document.getElementById("modal").open)
     document.getElementById("editor").replaceChildren();
@@ -9,6 +9,8 @@ let format = "generic",
   writable = false;
 const formats = {
   generic: "Generic",
+  maven: "Maven · Java",
+  deb: "Debian · APT",
   oci: "OCI · Docker / Helm",
   pypi: "Python · pip",
   rpm: "RPM · DNF",
@@ -121,7 +123,11 @@ function go(v, r = repo) {
             ? "/pypi/" + repo + "/simple/"
             : format === "rpm"
               ? "/rpm/" + repo + "/"
-              : "/files/" + repo + "/")
+              : "/" +
+                (["deb", "maven"].includes(format) ? format : "files") +
+                "/" +
+                repo +
+                "/")
         : users
           ? "Manage local accounts. The bootstrap administrator is managed externally."
           : "Open a repository to browse files or select repositories to manage replication.";
@@ -375,12 +381,12 @@ async function policy(name, mode, data, kind) {
           "",
           async () => {
             if (
-              !confirm(
+              !(await ask(
                 label +
                   " for " +
                   name +
                   "? This only changes the key. Unsaved policy edits will close.",
-              )
+              ))
             )
               return;
             button.disabled = true;
@@ -436,7 +442,7 @@ function create(config = null, name = "", kind = "generic") {
     editing ? "Settings · " + name : "Create repositories",
     `
  <label>Names, separated by commas<input id=names required placeholder="releases, snapshots"></label>
- <label>Artifact type<select id=kind><option value=generic>Generic files</option><option value=pypi>Python · pip</option><option value=rpm>RPM · DNF</option><option value=oci>OCI · Docker / Helm</option></select></label>
+ <label>Artifact type<select id=kind><option value=generic>Generic files</option><option value=pypi>Python · pip</option><option value=rpm>RPM · DNF</option><option value=maven>Maven · Java</option><option value=deb>Debian · APT</option><option value=oci>OCI · Docker / Helm</option></select></label>
  <label>Repository mode<select id=mode><option value=hosted>Hosted · internal uploads</option><option value=remote>Remote · cache on demand</option><option value=virtual>Virtual · combine repositories</option></select></label>
  <div id=remote hidden><label>Upstream HTTPS URL<input type=url id=origin></label>
  <p id=example></p><label><span><input type=checkbox id=offline> Cache only · skip upstream requests</span></label></div>
@@ -512,8 +518,11 @@ function create(config = null, name = "", kind = "generic") {
   }
   $("matchRepo").oninput = candidates;
   function sync() {
-    const generic = ["generic", "oci"].includes($("kind").value);
-    if (generic) $("mode").value = "hosted";
+    const generic = ["generic", "maven", "deb"].includes($("kind").value);
+    const docker = $("kind").value === "oci";
+    $("mode").querySelector("[value=remote]").disabled = docker;
+    if (generic || (docker && $("mode").value === "remote"))
+      $("mode").value = "hosted";
     $("mode").disabled = generic || editing;
     const mode = $("mode").value;
     for (const id of ["remote", "virtual"]) $(id).hidden = id !== mode;
@@ -535,13 +544,13 @@ async function change(action) {
   const names = [...selected];
   if (!names.length) return message("Select repositories first.", true);
   if (
-    !confirm(
+    !(await ask(
       action +
         " replication for " +
         names.length +
         " repositories?\n" +
         names.join(", "),
-    )
+    ))
   )
     return;
   try {
@@ -587,7 +596,7 @@ function upload() {
         );
       if (
         existing.some((r) => r[0] === path) &&
-        !confirm("Replace " + path + " and its properties?")
+        !(await ask("Replace " + path + " and its properties?"))
       )
         throw Error("Upload cancelled.");
       const result = await fetch(url, {
@@ -650,7 +659,7 @@ function userForm(name = "", r = "reader") {
   $("role").value = r;
 }
 async function disable(name) {
-  if (confirm("Remove credentials for " + name + "?"))
+  if (await ask("Remove credentials for " + name + "?"))
     try {
       await api("/users", { action: "disable", name });
       load();

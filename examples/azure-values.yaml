@@ -1,0 +1,6 @@
+# Use a new private container. Change both names before deployment.
+blobs:
+  provider: azure
+  container: uplink
+  endpoint: https://myaccount.blob.core.windows.net
+  credentialsSecret: uplink-azure

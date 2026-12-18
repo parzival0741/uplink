@@ -1,12 +1,14 @@
 """Uplink artifact services."""
 
 import hashlib
+import hmac
 import json
 import os
 import re
 import secrets
 import shutil
 import sqlite3
+import ssl
 import tempfile
 import threading
 import time
@@ -16,7 +18,19 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from uplink import policies, providers, registry, sessions, sources, transfers, upstream
+from uplink import (
+    assignments,
+    backup,
+    blobs,
+    policies,
+    providers,
+    registry,
+    sessions,
+    sources,
+    telemetry,
+    transfers,
+    upstream,
+)
 from uplink.http_policy import LimitedServer, allowed
 from uplink.sessions import (
     COOKIE,
@@ -65,7 +79,10 @@ def init():
         create index if not exists pending on files(repo,copied);
         """
         schema += (
-            providers.SCHEMA
+            assignments.SCHEMA
+            + backup.SCHEMA
+            + telemetry.SCHEMA
+            + providers.SCHEMA
             + policies.SCHEMA
             + sources.SCHEMA
             + """
@@ -154,7 +171,10 @@ def replicate():
             dest.mkdir(parents=True, exist_ok=True)
             if not (dest / digest).exists():
                 with tempfile.NamedTemporaryFile(dir=dest, delete=False) as tmp:
-                    with (ROOT / digest).open("rb") as src:
+                    with (
+                        blobs.materialize(ROOT, digest, scratch=MIRROR) as source,
+                        source.open("rb") as src,
+                    ):
                         shutil.copyfileobj(src, tmp, 1048576)
                 os.replace(tmp.name, dest / digest)
             with db.transaction() if DSN else db:
@@ -242,7 +262,18 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
     server_version = "Uplink"
     sys_version = ""
 
+    def send_response(self, code, message=None):
+        self.status = code
+        super().send_response(code, message)
+
     def handle_request(self):
+        started = time.monotonic()
+        try:
+            self.process_http()
+        finally:
+            telemetry.observe(self, started)
+
+    def process_http(self):
         # The gateway handles chunked OCI uploads separately. Uplink requires
         # unambiguous sizes for file uploads and single-valued credentials.
         if "Transfer-Encoding" in self.headers or any(
@@ -285,6 +316,11 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
         except LookupError:
             self.send_error(404)
         except PermissionError:
+            if LOCAL and self.path.startswith(("/maven/", "/deb/", "/pypi/", "/rpm/")):
+                self.send_response(401)
+                self.send_header("WWW-Authenticate", 'Basic realm="Uplink packages"')
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
             self.send_error(401)
         except (ValueError, TypeError, KeyError):
             self.send_error(400)
@@ -292,12 +328,16 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
     def dispatch(self):
         path = urlsplit(self.path).path
         transfer = path in ("/inventory", "/registry-check") or path.startswith(
-            ("/files/", "/rpm/", "/pypi/", "/receive/")
+            ("/files/", "/maven/", "/deb/", "/rpm/", "/pypi/", "/receive/")
         )
         if ROLE != "all" and transfer != (ROLE == "transfer"):
             return self.send_error(404)
         if self.command == "GET" and self.path in (
             "/index.js",
+            "/policy-editor.js",
+            "/backups.js",
+            "/monitoring.js",
+            "/manage.js",
             "/admin.js",
             "/index.css",
             "/signin.js",
@@ -314,15 +354,20 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
                 return self.end_headers()
             with closing(connect()) as db:
                 try:
-                    registry.authorize(
+                    self.user = user[0]
+                    target = registry.resolve(
                         db,
+                        ROOT,
                         self.headers.get("X-Registry-Method"),
                         self.headers.get("X-Registry-Path", ""),
                         *user,
                     )
                 except (LookupError, ValueError):
                     raise policies.Forbidden
-            return self.reply(True)
+            self.send_response(204)
+            if target:
+                self.send_header("X-Registry-Target", target)
+            return self.end_headers()
         self.sid = ""
         self.auth = self.headers.get("Authorization", "")
         self.token = self.headers.get("X-Uplink-Session", "")
@@ -340,6 +385,22 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
             return self.html("index.html")
         if self.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
             return self.send_error(403)
+        # Optional exporter token cannot start a session or read named activity.
+        if self.path == "/metrics?format=prometheus" and not (self.sid or self.token):
+            token = os.getenv("UPLINK_SCRAPE_TOKEN", "")
+            if token and hmac.compare_digest(
+                self.auth.encode(), ("Bearer " + token).encode()
+            ):
+                with closing(connect()) as db:
+                    content = telemetry.prometheus(db)
+                self.send_response(200)
+                self.send_header(
+                    "Content-Type", "text/plain; version=0.0.4; charset=utf-8"
+                )
+                self.send_header("Content-Length", str(len(content)))
+                self.end_headers()
+                return self.wfile.write(content)
+            raise PermissionError
         if path == "/session" and self.command == "POST":
             return self.login()
         if path.startswith("/receive/"):
@@ -353,6 +414,7 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
         ):
             with closing(connect()) as db:
                 if policies.package_client(db, path.split("/")[2], self.auth):
+                    self.user = "key/" + path.split("/")[2]
                     self.package_access = True
                     return transfers.serve(self, connect, ROOT)
         if self.sid or self.token:
@@ -380,6 +442,9 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
                 "/groups",
                 "/integrations",
                 "/access",
+                "/rules",
+                "/metrics",
+                "/backups",
             )
             or self.command == "POST"
             or (self.command == "PUT" and self.role != "writer")
@@ -391,11 +456,17 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
                 with closing(connect()) as db:
                     if policies.check(db, q["repo"][0], self.user, self.role) != "oci":
                         raise LookupError
-                return self.reply(
-                    registry.inventory(
-                        ROOT, q["repo"][0], q.get("q", [""])[0], q.get("after", [""])[0]
+                    return self.reply(
+                        registry.browse(
+                            db,
+                            ROOT,
+                            q["repo"][0],
+                            self.user,
+                            self.role,
+                            q.get("q", [""])[0],
+                            q.get("after", [""])[0],
+                        )
                     )
-                )
             if transfer:
                 return transfers.serve(self, connect, ROOT)
             self.route()
@@ -422,12 +493,23 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
             "/policies",
             "/groups",
             "/integrations",
+            "/rules",
+            "/backups",
         ):
             if length > 65536 or self.headers.get("Content-Type") != "application/json":
                 raise ValueError
             body = json.loads(self.rfile.read(length))
             if not isinstance(body, dict):
                 raise ValueError
+            if url.path in ("/rules", "/backups"):
+                with closing(connect()) as db, db:
+                    self.guard(db)
+                    result = (
+                        assignments.save(db, body)
+                        if url.path == "/rules"
+                        else backup.update(db, body)
+                    )
+                return self.reply(result)
             if url.path in ("/groups", "/integrations"):
                 with closing(connect()) as db, db:
                     self.guard(db)
@@ -458,6 +540,14 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
             return self.reply(True)
         with closing(connect()) as db:
             if self.command == "GET":
+                if url.path == "/rules":
+                    return self.reply(assignments.listing(db))
+                if url.path == "/backups":
+                    return self.reply(backup.state(db))
+                if url.path == "/metrics":
+                    return self.reply(
+                        telemetry.dashboard(db, int(query.get("hours", ["1"])[0]))
+                    )
                 if url.path == "/access":
                     return self.reply(
                         dict(
@@ -525,7 +615,12 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
 
 def main():
     init()
+    telemetry.start(connect, ROLE)
     if ROLE == "worker":
+        if os.getenv("UPLINK_BACKUP") == "1":
+            threading.Thread(
+                target=backup.run, args=(connect, ROOT, MIRROR), daemon=True
+            ).start()
         worker()
     elif ROLE in ("all", "transfer", "api"):
         if ROLE == "all":
@@ -538,6 +633,10 @@ def main():
             Handler,
             int(os.getenv("UPLINK_MAX_CONNECTIONS", "32")),
         )
+        if os.getenv("UPLINK_TLS") == "1":
+            server.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            server.tls.minimum_version = ssl.TLSVersion.TLSv1_2
+            server.tls.load_cert_chain("/tls/tls.crt", "/tls/tls.key")
         server.serve_forever()
     else:
         raise ValueError("Unknown UPLINK_ROLE")

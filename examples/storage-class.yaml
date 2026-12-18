@@ -1,0 +1,19 @@
+# Overlay for a new deployment. Replace with your encrypted CSI classes.
+storage:
+  data:
+    create: true
+    className: encrypted-rwx
+    size: 250Gi
+    accessMode: ReadWriteMany
+  mirror:
+    create: true
+    className: encrypted-rwo
+    size: 250Gi
+  backups:
+    create: true
+    className: independent-encrypted-rwo
+    size: 2Ti
+backup:
+  enabled: true
+  claim: uplink-backups
+  keySecret: uplink-backup-key

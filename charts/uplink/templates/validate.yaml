@@ -1,0 +1,9 @@
+{{- if and .Values.tls.enabled (not .Values.auth.secureCookie) }}
+{{- fail "Set auth.secureCookie=true for a TLS-only release" }}
+{{- end }}
+{{- if eq .Values.storageClaim .Values.mirrorClaim }}
+{{- fail "Separate the data and mirror volumes" }}
+{{- end }}
+{{- if and .Values.backup.enabled (has .Values.backup.claim (list .Values.storageClaim .Values.mirrorClaim)) }}
+{{- fail "Backups need an independent claim" }}
+{{- end }}

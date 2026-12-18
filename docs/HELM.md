@@ -11,6 +11,8 @@ The transfer service talks directly to PostgreSQL and the shared filesystem. Kno
 
 ## Prerequisites
 
+Start with [bootstrap instructions](QUICKSTART.md). Review [storage choices](STORAGE.md) and the [TLS profile](TLS.md).
+
 Use a dedicated PostgreSQL database with schema creation rights, an existing ReadWriteMany PVC named `uplink-data` supporting POSIX hard links, and a separate writable `uplink-mirror` PVC. Ensure UID/GID 10001 has write access. Provide a Secret named `uplink-config` in the release namespace with keys `DATABASE_URL` (PostgreSQL connection URI), `UPLINK_PASSWORD` and optionally `UPLINK_TOKEN`. Restart affected pods to pick up Secret changes. Chart values allow overriding resource names. The chart does not provision storage, PostgreSQL, credentials or ingress.
 
 ## Build and install
@@ -21,9 +23,9 @@ Run from a checkout with Docker, Make, kubectl and Helm. Set REGISTRY to a regis
 export REGISTRY=registry.example.org/team
 make push REGISTRY="$REGISTRY"
 make package
-helm upgrade --install uplink ./uplink-0.8.0.tgz \
-  --set-string image="$REGISTRY/uplink:0.8.0" \
-  --set-string webImage="$REGISTRY/uplink-web:0.8.0" --wait
+helm upgrade --install uplink ./uplink-0.9.0.tgz \
+  --set-string image="$REGISTRY/uplink:0.9.0" \
+  --set-string webImage="$REGISTRY/uplink-web:0.9.0" --wait
 kubectl port-forward service/uplink-web 8080:8080
 ```
 
@@ -32,7 +34,7 @@ For loopback-only HTTP testing set `--set auth.secureCookie=false` on the initia
 Scale only the transfer tier with the same chart version.
 
 ```bash
-helm upgrade uplink ./uplink-0.8.0.tgz --reuse-values --set replicas.transfer=8 --wait
+helm upgrade uplink ./uplink-0.9.0.tgz --reuse-values --set replicas.transfer=8 --wait
 kubectl get deployments
 ```
 
@@ -51,6 +53,11 @@ Use one reviewed values file per environment. Start from [cluster values](../exa
 | resources | Per-container requests and limits. Count the registry container when enabled |
 | auth | Follow [security setup](SECURITY.md) for the JWT public key, issuer and audience |
 | oci | Enable only after provisioning the [shared registry secret](OCI.md) |
+| storage | Create new PVCs or reuse existing claims. Keep the three volume names distinct |
+| blobs | Store package bytes on filesystem, S3 or Azure Blob |
+| backup | Mount the separate archive claim and key on the worker. Schedule in Backups |
+| tls | Enable TLS-only listeners and upstream verification. Keep Secure cookies on |
+| metricsSecret | Optional aggregate-only Prometheus credential. See [monitoring](OBSERVABILITY.md) |
 | privateOrigins | Exact trusted private HTTPS hosts and ports for upstream packages. Leave empty by default |
 
 ## Preview and upgrade
@@ -65,7 +72,7 @@ kubectl -n uplink get deploy
 helm history uplink -n uplink
 ```
 
-For an existing 0.7 release, plain --reuse-values can omit defaults introduced since installation. With Helm 3.17 the lab upgrade used --reset-then-reuse-values and explicit 0.8 image tags to merge defaults with saved overrides. Check the saved values first. Use an explicit file when removing old overrides. Use helm rollback with a reviewed previous revision only after confirming database compatibility. Helm rollback does not restore data.
+For an existing 0.8 release, plain --reuse-values can omit defaults introduced since installation. With Helm 3.17 the lab upgrade used --reset-then-reuse-values and explicit 0.9 image tags to merge defaults with saved overrides. Check the saved values first. Use an explicit file when removing old overrides. Use helm rollback with a reviewed previous revision only after confirming database compatibility. Helm rollback does not restore data.
 
 ## Chart organization
 

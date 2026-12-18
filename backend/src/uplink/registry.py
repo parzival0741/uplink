@@ -50,3 +50,54 @@ def inventory(root, repo, search, after):
             continue
         result.append([path, digest.removeprefix("sha256:"), {}])
     return sorted(result)[:101]
+
+
+def resolve(db, root, method, request, user, role):
+    """Resolve read-only virtual image names by ordered membership; never relay a write."""
+    from uplink import sources
+
+    authorize(db, method, request, user, role)
+    path = urlsplit(request).path
+    if path == "/v2/":
+        return ""
+    repo, relative = path[4:].split("/", 1)
+    cfg = sources.config(db, repo)
+    if cfg["mode"] != "virtual":
+        return ""
+    if method not in ("HEAD", "GET"):
+        raise policies.Forbidden
+    for member in cfg["members"]:
+        policies.check(db, member, user, role)
+    base = root / "registry/docker/registry/v2/repositories"
+    for member in cfg["members"]:
+        folder = base / member
+        if "/manifests/" in relative:
+            image, ref = relative.rsplit("/manifests/", 1)
+            target = folder / image / "_manifests"
+            target = (
+                target / "revisions/sha256" / ref[7:] / "link"
+                if ref.startswith("sha256:")
+                else target / "tags" / ref / "current/link"
+            )
+        elif "/blobs/sha256:" in relative:
+            image, digest = relative.rsplit("/blobs/sha256:", 1)
+            target = folder / image / "_layers/sha256" / digest / "link"
+        elif relative.endswith("/tags/list"):
+            target = folder / relative[:-10] / "_manifests/tags"
+        else:
+            raise policies.Forbidden
+        if target.exists():
+            return "/v2/" + member + "/" + relative
+    return ""
+
+
+def browse(db, root, repo, user, role, search, after):
+    from uplink import sources
+
+    cfg = sources.config(db, repo)
+    rows = {}
+    for member in cfg["members"] if cfg["mode"] == "virtual" else [repo]:
+        policies.check(db, member, user, role)
+        for item in inventory(root, member, search, after):
+            rows.setdefault(item[0], item)
+    return [rows[key] for key in sorted(rows)[:101]]

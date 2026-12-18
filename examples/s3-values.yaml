@@ -1,0 +1,7 @@
+# File bytes only. The data PVC is still required. Provide a restricted IAM identity.
+blobs:
+  provider: s3
+  container: my-private-uplink-bucket
+  # Leave empty for AWS. For other S3 services use a trusted HTTPS URL.
+  endpoint: ""
+  credentialsSecret: uplink-s3

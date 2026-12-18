@@ -8,17 +8,17 @@ Use a fresh disposable PostgreSQL database only. The test writes example users, 
 
 ## Request coverage
 
-[The HTTP allowlist](../backend/src/uplink/http_policy.py) has 22 exact routes and four path prefixes. [The endpoint suite](../tests/unit/test_http.py) starts a real loopback listener with a temporary database. Its inventory check fails when a route is added without a matching test case. Every listed route gets an unsupported-method check. Expectations vary with the operation.
+[The HTTP allowlist](../backend/src/uplink/http_policy.py) has 29 exact routes and six path prefixes. [The endpoint suite](../tests/unit/test_http.py) starts a real loopback listener with a temporary database. Its inventory check fails when a route is added without a matching test case. Every listed route gets an unsupported-method check. Expectations vary with the operation.
 
 | Surface | Automated checks |
 |---|---|
-| GET /, /sign-in, /console, /ready, five static assets | Exact status, fixed redirects and response headers |
+| GET /, /sign-in, /console, /ready, nine static assets | Exact status, fixed redirects and response headers |
 | POST /session, /logout | Malformed or anonymous requests, password rotation, tab replacement, expiry and logout through Chromium |
 | GET /me, /repos, /artifacts, /inventory | Anonymous denial and reader success |
-| GET /users, /access, /sources, /policies, /groups, /integrations | Admin success, anonymous denial and both reader and writer denial |
-| POST /repos, /users, /policies, /groups, /integrations | Anonymous and non-admin denial. Browser workflows exercise selected authorized changes |
+| GET /metrics, /backups, /rules, /users, /access, /sources, /policies, /groups, /integrations | Admin success, anonymous denial and both reader and writer denial |
+| POST /rules, /backups, /repos, /users, /policies, /groups, /integrations | Anonymous and non-admin denial. Browser workflows exercise selected authorized changes |
 | /files/ | GET, HEAD and PUT. Check rejected replacement preserves original bytes and writer upload works |
-| /rpm/, /pypi/ | Anonymous GET and HEAD, plus separate real package client and offline workflows |
+| /maven/, /deb/, /rpm/, /pypi/ | Anonymous GET and HEAD, plus separate real package client and offline workflows |
 | /receive/ | GET and PUT must use receiver credentials. Replica tests cover TLS, integrity and revocation |
 | GET /registry-check | Missing credentials, insufficient privileges and namespace policy tests. The public gateway blocks direct access |
 
@@ -31,3 +31,5 @@ Install tests/requirements.txt in a virtual environment, then install Chromium w
 The 0.8 local verification included 13 unit and HTTP tests, two chart tests covering four combinations and six invalid settings, browser sessions, PostgreSQL split services, hosted and offline pip and DNF, and a synthetic restore drill. k0s readiness and HTTP checks covered the deployed gateway. A live enterprise directory, a complete production recovery, full transport and network isolation, sustained overload and an independent security review remain open.
 
 References include the [OWASP authorization guidance](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html), [Kubernetes security checklist](https://kubernetes.io/docs/concepts/security/security-checklist/) and [GitHub Python test guidance](https://docs.github.com/en/actions/tutorials/build-and-test-code/python).
+
+See [0.9 verification](VERIFICATION.md) for the current build and deployment results.

@@ -6,8 +6,26 @@ metadata:
 data:
   default.conf: |
     limit_req_zone $binary_remote_addr zone=login:1m rate=10r/m;
+    {{- if .Values.oci.enabled }}
+    map $registry_target $registry_uri {
+      "" $request_uri;
+      default $registry_target;
+    }
+    {{- end }}
     server {
+      {{- if .Values.tls.enabled }}
+      listen 8080 ssl;
+      ssl_protocols TLSv1.2 TLSv1.3;
+      ssl_certificate /tls/tls.crt;
+      ssl_certificate_key /tls/tls.key;
+      proxy_ssl_verify on;
+      proxy_ssl_server_name on;
+      proxy_ssl_trusted_certificate /tls/ca.crt;
+      proxy_ssl_protocols TLSv1.2 TLSv1.3;
+      add_header Strict-Transport-Security "max-age=86400" always;
+      {{- else }}
       listen 8080;
+      {{- end }}
       server_tokens off;
       client_header_timeout 15s;
       client_body_timeout 120s;
@@ -19,8 +37,8 @@ data:
       proxy_send_timeout 600s;
       add_header X-Frame-Options DENY always;
       add_header X-Content-Type-Options nosniff always;
-      location = /session { limit_req zone=login burst=10 nodelay; proxy_pass http://{{ $name }}-api:8080; }
-      location = /inventory { proxy_pass http://{{ $name }}-transfer:8080; }
+      location = /session { limit_req zone=login burst=10 nodelay; proxy_pass http{{ if .Values.tls.enabled }}s{{ end }}://{{ $name }}-api:8080; }
+      location = /inventory { proxy_pass http{{ if .Values.tls.enabled }}s{{ end }}://{{ $name }}-transfer:8080; }
       location = /registry-check { return 404; }
       {{- if .Values.oci.enabled }}
       location /v2/ {
@@ -29,7 +47,9 @@ data:
         proxy_set_header Authorization "";
         proxy_set_header Cookie "";
         proxy_set_header Host $http_host;
-        proxy_pass http://127.0.0.1:5000;
+        auth_request_set $registry_target $upstream_http_x_registry_target;
+        proxy_ssl_name localhost;
+        proxy_pass http{{ if .Values.tls.enabled }}s{{ end }}://127.0.0.1:5000$registry_uri;
       }
       location = /_uplink_registry {
         internal;
@@ -38,10 +58,10 @@ data:
         proxy_set_header Content-Length "";
         proxy_set_header X-Registry-Path $request_uri;
         proxy_set_header X-Registry-Method $registry_method;
-        proxy_pass http://{{ $name }}-transfer:8080/registry-check;
+        proxy_pass http{{ if .Values.tls.enabled }}s{{ end }}://{{ $name }}-transfer:8080/registry-check;
       }
       {{- end }}
       location = /ready { return 200 'ready'; }
-      location ~ ^/(files|rpm|pypi|receive)/ { proxy_pass http://{{ $name }}-transfer:8080; }
-      location / { proxy_pass http://{{ $name }}-api:8080; }
+      location ~ ^/(files|deb|maven|rpm|pypi|receive)/ { proxy_pass http{{ if .Values.tls.enabled }}s{{ end }}://{{ $name }}-transfer:8080; }
+      location / { proxy_pass http{{ if .Values.tls.enabled }}s{{ end }}://{{ $name }}-api:8080; }
     }

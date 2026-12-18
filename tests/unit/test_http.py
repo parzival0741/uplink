@@ -11,9 +11,14 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from uplink import http_policy, sessions, server as app
+from uplink import http_policy, sessions
+from uplink import server as app
 
 PUBLIC = (
+    "/policy-editor.js",
+    "/backups.js",
+    "/monitoring.js",
+    "/manage.js",
     "/",
     "/sign-in",
     "/console",
@@ -25,6 +30,9 @@ PUBLIC = (
     "/ready",
 )
 ADMIN = (
+    "/backups",
+    "/metrics",
+    "/rules",
     "/users",
     "/sources?repo=demo",
     "/policies?repo=demo",
@@ -40,8 +48,22 @@ READ = (
     "/files/demo/readme",
     "/pypi/python/simple/",
 )
-WRITE = ("/repos", "/users", "/policies", "/groups", "/integrations")
-PACKAGE = ("/files/demo/readme", "/rpm/os/repodata/repomd.xml", "/pypi/python/simple/")
+WRITE = (
+    "/backups",
+    "/rules",
+    "/repos",
+    "/users",
+    "/policies",
+    "/groups",
+    "/integrations",
+)
+PACKAGE = (
+    "/maven/java/app.jar",
+    "/deb/ubuntu/InRelease",
+    "/files/demo/readme",
+    "/rpm/os/repodata/repomd.xml",
+    "/pypi/python/simple/",
+)
 
 
 class EndpointTests(unittest.TestCase):
@@ -219,3 +241,13 @@ class EndpointTests(unittest.TestCase):
                     self.assertEqual(conn.getresponse().status, 503)
                 finally:
                     conn.close()
+
+    def test_exporter_scope(self):
+        with patch.dict(os.environ, {"UPLINK_SCRAPE_TOKEN": "fixture-secret"}):
+            auth = {"Authorization": "Bearer fixture-secret"}
+            data = self.check("GET", "/metrics?format=prometheus", 200, **auth)
+            self.assertIn(b"uplink_requests_5m", data)
+            self.assertNotIn(b"readme", data)
+            self.check("GET", "/metrics", 401, **auth)
+            self.check("GET", "/repos", 401, **auth)
+            self.check("GET", "/metrics?format=prometheus", 401)

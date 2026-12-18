@@ -13,6 +13,8 @@ import zipfile
 from pathlib import Path
 from urllib.parse import quote
 
+from uplink import blobs
+
 
 def project(name):
     from packaging.utils import parse_sdist_filename, parse_wheel_filename
@@ -22,6 +24,14 @@ def project(name):
 
 
 def validate(kind, name, file):
+    if kind in ("maven", "deb"):
+        if kind == "maven" and name.endswith(".jar") and not zipfile.is_zipfile(file):
+            raise ValueError
+        if kind == "deb" and name.endswith(".deb"):
+            with open(file, "rb") as src:
+                if src.read(8) != b"!<arch>\n":
+                    raise ValueError
+        return
     if kind == "generic":
         return
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.+~-]{0,239}", name):
@@ -100,7 +110,8 @@ def rpm_index(db, root, repo, name):
             with tempfile.TemporaryDirectory(dir=cache) as folder:
                 stage = Path(folder)
                 for filename, digest in rows:
-                    os.link(root / digest, stage / filename)
+                    with blobs.materialize(root, digest) as source:
+                        os.link(source, stage / filename)
                 subprocess.run(
                     ["createrepo_c", "--no-database", "--checksum", "sha256", folder],
                     timeout=300,

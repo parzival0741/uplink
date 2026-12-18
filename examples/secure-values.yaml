@@ -1,0 +1,13 @@
+# Merge with your image settings and existing PVC names.
+tls:
+  enabled: true
+  secret: uplink-tls
+auth:
+  secureCookie: true
+backup:
+  enabled: true
+  claim: uplink-backups
+  keySecret: uplink-backup-key
+oci:
+  enabled: true
+  secret: uplink-registry

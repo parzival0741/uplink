@@ -7,7 +7,7 @@ import re
 import secrets
 import time
 
-KINDS = ("generic", "pypi", "rpm", "oci")
+KINDS = ("generic", "pypi", "rpm", "oci", "maven", "deb")
 
 SCHEMA = """
 create table if not exists teams(team text primary key,revision integer default 0);
@@ -15,7 +15,7 @@ create table if not exists members(team text,subject text,primary key(team,subje
 create index if not exists memberships on members(subject,team);
 create table if not exists team_grants(repo text,team text,level text,primary key(repo,team));
 create table if not exists type_rules(kind text primary key,restricted integer default 0,revision integer default 0);
-insert into type_rules(kind) values ('generic'),('pypi'),('rpm'),('oci') on conflict do nothing;
+insert into type_rules(kind) values ('generic'),('pypi'),('rpm'),('oci'),('deb'),('maven') on conflict do nothing;
 create table if not exists formats(repo text primary key,kind text not null,restricted integer default 0,revision bigint default 0);
 create table if not exists grants(repo text,subject text,level text,primary key(repo,subject));
 create index if not exists by_subject on grants(subject,repo);
@@ -63,7 +63,10 @@ def change_team(db, body):
         raise ValueError
     db.execute("delete from members where team=?", (name,))
     if body["action"] == "delete":
-        if db.execute("select 1 from team_grants where team=?", (name,)).fetchone():
+        if db.execute(
+            "select 1 from team_grants where team=? union all select 1 from principals where category='groups' and subject=?",
+            (name, name),
+        ).fetchone():
             raise Conflict
         db.execute("delete from teams where team=?", (name,))
         return True
@@ -79,17 +82,24 @@ def change_team(db, body):
 # A level is 0 (no access), 1 (read) or 2 (publish). Combine grants
 # within a scope by maximum, then require BOTH applicable scopes.
 EFFECTIVE = """
-with rights as (
+with assigned as (
+ select distinct name from principals where (category='users' and subject=?)
+ or (category='groups' and subject in (select team from members where subject=?))
+), targets as (
+ select repo,max(case when a.name is not null then r.level else 0 end) as permitted
+ from rule_targets join rules r using(name) left join assigned a using(name) group by repo
+), rights as (
  select repo,max(case when level='writer' then 2 else 1 end) as rank_value from (
   select repo,level from grants where subject=?
   union all
   select repo,level from team_grants join members using(team) where subject=?
  ) as combined group by repo
 ), effective as (
- select f.repo,f.kind,f.restricted,
+ select f.repo,f.kind,case when t.restricted=1 or x.repo is not null then 1 else f.restricted end as restricted,
+ coalesce(x.permitted,case when exists(select 1 from assigned) then 0 else 2 end) as policy_right,
  case when f.restricted=0 then 2 else coalesce(r.rank_value,0) end as repo_right,
  case when t.restricted=0 then 2 else coalesce(k.rank_value,0) end as type_right
- from formats f join type_rules t on f.kind=t.kind
+ from formats f left join targets x on x.repo=f.repo join type_rules t on f.kind=t.kind
  left join rights r on r.repo=f.repo left join rights k on k.repo='@'||f.kind
 )
 """
@@ -97,8 +107,9 @@ with rights as (
 
 def check(db, repo, user, role, write=False):
     row = db.execute(
-        EFFECTIVE + "select kind,repo_right,type_right from effective where repo=?",
-        (user, user, repo),
+        EFFECTIVE
+        + "select kind,repo_right,type_right,policy_right from effective where repo=?",
+        (user, user, user, user, repo),
     ).fetchone()
     if not row:
         raise LookupError
@@ -114,11 +125,11 @@ def repositories(db, user, role, after, search):
         EFFECTIVE
         + """select name,enabled,
     (select count(*) from files where repo=name and copied=0),kind,restricted,
-    case when ?='admin' or (?='writer' and repo_right=2 and type_right=2) then 1 else 0 end,mode
+    case when ?='admin' or (?='writer' and repo_right=2 and policy_right=2 and type_right=2) then 1 else 0 end,mode
     from repos join sources on sources.repo=name join effective on effective.repo=name
-    where name>? and name like ? and (?='admin' or (repo_right>0 and type_right>0))
+    where name>? and name like ? and (?='admin' or (repo_right>0 and policy_right>0 and type_right>0))
     order by name limit 101""",
-        (user, user, role, role, after, "%" + search + "%", role),
+        (user, user, user, user, role, role, after, "%" + search + "%", role),
     ).fetchall()
 
 

@@ -1,6 +1,6 @@
 # Build and publish both images before installing.
-image: uplink:0.8.0
-webImage: uplink-web:0.8.0
+image: uplink:0.9.0
+webImage: uplink-web:0.9.0
 
 # Pre-created Secret and PVC names in the release namespace.
 existingSecret: uplink-config
@@ -37,3 +37,28 @@ oci:
   enabled: false
   image: docker.io/library/registry:3.0.0
   secret: uplink-registry
+
+# Each tier may use an existing claim, or provision a new claim via its class.
+storage:
+  data: {create: false, className: "", size: 100Gi, accessMode: ReadWriteMany}
+  mirror: {create: false, className: "", size: 100Gi, accessMode: ReadWriteOnce}
+  backups: {create: false, className: "", size: 200Gi, accessMode: ReadWriteOnce}
+backup:
+  enabled: false
+  claim: uplink-backups
+  keySecret: uplink-backup-key
+
+# TLS-only listeners on port 8080. Include ca.crt with tls.crt and tls.key.
+tls:
+  enabled: false
+  secret: uplink-tls
+
+# Durable file bytes only. Registry, staging and package indexes remain on the data PVC.
+blobs:
+  provider: filesystem
+  container: ""
+  endpoint: ""
+  credentialsSecret: ""
+
+# Optional existing Secret with key token. Grants aggregate metrics only.
+metricsSecret: ""

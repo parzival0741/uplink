@@ -3,7 +3,7 @@ LABEL org.opencontainers.image.title="Uplink gateway"
 
 FROM python:3.13-slim
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends createrepo-c rpm && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends createrepo-c rpm postgresql-client gpg gpg-agent && rm -rf /var/lib/apt/lists/*
 COPY backend/requirements.txt backend/
 RUN pip install --no-cache-dir -r backend/requirements.txt && mkdir data && chown 10001 data
 COPY backend/src/ backend/src/

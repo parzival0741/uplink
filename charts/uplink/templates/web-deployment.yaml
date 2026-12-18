@@ -37,9 +37,15 @@ spec:
           readinessProbe:
             httpGet:
               path: /ready
+              scheme: {{ ternary "HTTPS" "HTTP" $.Values.tls.enabled }}
               port: 8080
             timeoutSeconds: 5
           volumeMounts:
+            {{- if $.Values.tls.enabled }}
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+            {{- end }}
             - name: gateway
               mountPath: /etc/nginx/conf.d
           {{- if $.Values.oci.enabled }}
@@ -53,6 +59,10 @@ spec:
           resources:
             {{- toYaml $.Values.resources | nindent 12 }}
           env:
+            {{- if .Values.tls.enabled }}
+            - {name: REGISTRY_HTTP_TLS_CERTIFICATE, value: /tls/tls.crt}
+            - {name: REGISTRY_HTTP_TLS_KEY, value: /tls/tls.key}
+            {{- end }}
             - {name: REGISTRY_HTTP_ADDR, value: "127.0.0.1:5000"}
             - {name: REGISTRY_HTTP_RELATIVEURLS, value: "true"}
             - {name: REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY, value: "/store/registry"}
@@ -63,10 +73,21 @@ spec:
                   name: {{ $.Values.oci.secret }}
                   key: secret
           volumeMounts:
+            {{- if $.Values.tls.enabled }}
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+            {{- end }}
             - name: registry-data
               mountPath: /store
           {{- end }}
       volumes:
+        {{- if $.Values.tls.enabled }}
+        - name: tls
+          secret:
+            secretName: {{ $.Values.tls.secret }}
+            defaultMode: 0440
+        {{- end }}
         {{- if $.Values.oci.enabled }}
         - name: registry-data
           persistentVolumeClaim:

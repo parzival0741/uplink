@@ -12,7 +12,11 @@
     "resources",
     "auth",
     "privateOrigins",
-    "oci"
+    "oci",
+    "storage",
+    "backup",
+    "tls",
+    "blobs"
   ],
   "properties": {
     "image": {
@@ -127,6 +131,175 @@
           "minLength": 1
         }
       }
+    },
+    "storage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "data",
+        "mirror",
+        "backups"
+      ],
+      "properties": {
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "create",
+            "className",
+            "size",
+            "accessMode"
+          ],
+          "properties": {
+            "create": {
+              "type": "boolean"
+            },
+            "className": {
+              "type": "string",
+              "minLength": 0
+            },
+            "size": {
+              "type": "string",
+              "minLength": 1
+            },
+            "accessMode": {
+              "enum": [
+                "ReadWriteOnce",
+                "ReadWriteMany"
+              ]
+            }
+          }
+        },
+        "mirror": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "create",
+            "className",
+            "size",
+            "accessMode"
+          ],
+          "properties": {
+            "create": {
+              "type": "boolean"
+            },
+            "className": {
+              "type": "string",
+              "minLength": 0
+            },
+            "size": {
+              "type": "string",
+              "minLength": 1
+            },
+            "accessMode": {
+              "enum": [
+                "ReadWriteOnce",
+                "ReadWriteMany"
+              ]
+            }
+          }
+        },
+        "backups": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "create",
+            "className",
+            "size",
+            "accessMode"
+          ],
+          "properties": {
+            "create": {
+              "type": "boolean"
+            },
+            "className": {
+              "type": "string",
+              "minLength": 0
+            },
+            "size": {
+              "type": "string",
+              "minLength": 1
+            },
+            "accessMode": {
+              "enum": [
+                "ReadWriteOnce",
+                "ReadWriteMany"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "backup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "claim",
+        "keySecret"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "claim": {
+          "type": "string",
+          "minLength": 1
+        },
+        "keySecret": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "tls": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "secret"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "secret": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "blobs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "container",
+        "endpoint",
+        "credentialsSecret"
+      ],
+      "properties": {
+        "provider": {
+          "enum": [
+            "filesystem",
+            "s3",
+            "azure"
+          ]
+        },
+        "endpoint": {
+          "type": "string",
+          "pattern": "^$|^https://"
+        },
+        "container": {
+          "type": "string"
+        },
+        "credentialsSecret": {
+          "type": "string"
+        }
+      }
+    },
+    "metricsSecret": {
+      "type": "string"
     }
   },
   "$schema": "http://json-schema.org/draft-07/schema#"

@@ -2,7 +2,27 @@
 
 Sign in as an administrator. The left sidebar separates **Users**, **Groups**, **Policies** and **Integrations**. The API enforces access even when clients bypass the console.
 
-## Example for a release team
+## Give scanners read-only access to Docker production repositories
+
+1. Create hosted OCI repositories prod-docker-external and prod-docker-internal. Create prod-docker as a virtual OCI repository containing both. These names describe the source of the content. An external mirror must be populated by a publisher.
+2. Create the scanner group in **Groups**. Add the accounts that should read production images.
+3. Under **Policies → New policy** enter read-prod-docker, select **OCI · Docker / Helm**, and choose **Read only**. Select the scanner group and all three repositories. The filter and **Select matches** let you work across many repositories. Review the selection count and save.
+4. Grant any required builders a separate publish policy for the hosted namespaces. A scanner can inspect and pull images. Read permission never grants pushes, metadata edits or administration. Test with an ordinary account.
+
+```mermaid
+flowchart TD
+  U[Scanner account] --> G[Scanner group]
+  G --> P[read-prod-docker]
+  P --> V[prod-docker • virtual]
+  P --> I[prod-docker-internal]
+  P --> E[prod-docker-external]
+  V -. search first .-> I
+  V -. then .-> E
+```
+
+Named policies apply to exact targets. A subject assigned any named policy is limited to the union of those targets. A repository with named policies requires a matching grant. Within matching grants, Publish includes Read. A different matching publish policy can permit writing for a writer. Keep scanners in a reader account role for a hard ceiling. Removing the last named policy can restore inherited access. Existing independent machine credentials have their own scopes and expiry.
+
+## Additional limits for a release team
 
 1. Create a local writer under **Users**. In **Groups**, choose **New group**, name it release-team and add the writer using **Add member**. Save.
 2. Under **Policies**, find the RPM artifact type. Choose **Edit policy**, select **Restrict to listed identities**, then **Add permission**. Choose **Group**, release-team and **Read**. Save. This affects every RPM repository, including future ones.
@@ -15,8 +35,9 @@ Sign in as an administrator. The left sidebar separates **Users**, **Groups**, *
 flowchart TD
   A[Authenticated person] --> B{Administrator?}
   B -->|Yes| C[Full access]
-  B -->|No| D[Global reader or writer]
-  D --> E[Artifact type limit]
+  B -->|No| D[Account role]
+  D --> N[Named policy limits]
+  N --> E[Artifact type limit]
   E --> F[Repository limit]
   F --> G{Minimum level allows operation?}
   G -->|No| H[Deny and omit inaccessible repos from listings]

@@ -17,11 +17,15 @@ async function administration(section) {
   pane.replaceChildren();
   $("crumb").textContent = "Administration";
   $("title").textContent = {
+    metrics: "Monitoring",
+    backups: "Backups",
     groups: "Groups",
     policies: "Policies",
     integrations: "Identity integrations",
   }[section];
   $("hint").textContent = {
+    metrics: "Service activity, memory use and package downloads.",
+    backups: "Encrypted snapshots while repositories stay online.",
     groups: "Assign people to groups, then grant access in Policies.",
     policies:
       "Repository and format restrictions both apply. Global roles set the maximum access.",
@@ -29,6 +33,8 @@ async function administration(section) {
       "Manage external sign-in and API credentials. Only enrolled group members can use optional providers.",
   }[section];
   try {
+    if (section === "backups") return await backupPanel(pane, rev);
+    if (section === "metrics") return await monitoring(pane, rev);
     const data = await api(
       section === "integrations" ? "/integrations" : "/access",
     );
@@ -88,9 +94,9 @@ async function administration(section) {
           el("button", "Edit members", "", () => groupForm(data, group)),
           el("button", "Delete", "danger", async () => {
             if (
-              !confirm(
+              !(await ask(
                 "Delete " + group.name + "? Remove its policy grants first.",
-              )
+              ))
             )
               return;
             try {
@@ -108,6 +114,9 @@ async function administration(section) {
       }
       return;
     }
+    await rulePanel(pane, data, rev);
+    if (rev !== version) return;
+    pane.append(el("h2", "Repository and format limits"));
     const filter = el("input");
     filter.placeholder = "Find a repository or format";
     filter.type = "search";
@@ -132,7 +141,13 @@ async function administration(section) {
         row.insertCell().append(label);
         row
           .insertCell()
-          .append(restricted ? el("mark", "Restricted") : "Inherit");
+          .append(
+            restricted
+              ? el("mark", "Restricted")
+              : data.targets.has(key)
+                ? badge("Named policy", "group")
+                : "Inherit",
+          );
         row
           .insertCell()
           .append(

@@ -89,8 +89,51 @@ class Chart(unittest.TestCase):
                         "auth_request /_uplink_registry" in result.stdout, registry
                     )
 
+    def test_online_backup_storage_and_tls(self):
+        result = render(
+            "tls.enabled=true",
+            "backup.enabled=true",
+            "oci.enabled=true",
+            "storage.data.create=true",
+            "storage.data.className=shared",
+            "storage.backups.create=true",
+            "blobs.provider=azure",
+            "blobs.container=objects",
+            "blobs.endpoint=https://storage.example.org",
+            "blobs.credentialsSecret=credentials",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        all_docs = list(yaml.safe_load_all(result.stdout))
+        claims = {
+            o["metadata"]["name"]: o
+            for o in all_docs
+            if o["kind"] == "PersistentVolumeClaim"
+        }
+        self.assertEqual(set(claims), {"uplink-data", "uplink-backups"})
+        self.assertEqual(claims["uplink-data"]["spec"]["storageClassName"], "shared")
+        for d in all_docs:
+            if d["kind"] != "Deployment":
+                continue
+            pod = d["spec"]["template"]["spec"]
+            container = pod["containers"][0]
+            mounts = {m["name"] for m in container.get("volumeMounts", [])}
+            self.assertEqual("backup-key" in mounts, container["name"] == "worker")
+            self.assertEqual(
+                "UPLINK_CONTAINER" in {x["name"] for x in container.get("env", [])},
+                container["name"] in ("worker", "transfer"),
+            )
+            if "readinessProbe" in container:
+                self.assertEqual(
+                    container["readinessProbe"]["httpGet"]["scheme"], "HTTPS"
+                )
+        self.assertIn("proxy_ssl_verify on", result.stdout)
+        self.assertNotEqual(render("blobs.provider=s3").returncode, 0)
+
     def test_invalid_values(self):
         for bad in [
+            "storageClaim=uplink-mirror",
+            "backup.enabled=true,backup.claim=uplink-data",
+            "tls.enabled=true,auth.secureCookie=false",
             "auth.mode=none",
             "auth.mode=jwt",
             "replicas.transfer=0",

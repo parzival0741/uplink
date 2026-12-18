@@ -1,0 +1,48 @@
+# Uplink 0.9 verification on k0s
+
+The test used a single k0s node in a VM with four vCPUs and about 5.8 GiB of memory. The live test and recovery deployments use separate namespaces, databases and data volumes. Both use the filesystem package provider. The original local console is a separate deployment.
+
+## Online backup and full recovery
+
+While readers and a publisher were active, an administrator used Chromium to set the backup folder to production, schedule an hourly run and keep two copies. Two manual runs and the scheduled run produced two retained archives and one expired entry. The service stayed available during capture.
+
+An isolated [restore Job](../examples/restore-job.yaml) populated an empty PostgreSQL 16 catalog and fresh storage from an encrypted backup. Verification covered 1,214 distinct catalog content hashes, registry digests and the native client checks below. All 1,000 original fixture files matched byte for byte over HTTPS on the recovered deployment. Sessions, machine secrets, telemetry and prior jobs are intentionally outside the recovery set. Reissue credentials, verify the repository contents and re-enable scheduling after recovery. See [backup operations](BACKUPS.md).
+
+Testing exposed an incompatibility between the newer pg_restore client and PostgreSQL 16. The recovery path now handles the unsupported transaction_timeout preamble. A successful lab restore does not cover a failed node, lost encryption key, simultaneous registry retagging or cloud-provider outages.
+
+## TLS
+
+The isolated deployment trusted a self-signed lab CA and a server certificate with the DNS and IP identities used by clients and services. The gateway verified upstream certificates for the application and registry. PostgreSQL used verify-full and reported TLS 1.3 connections. The [probe](../tests/integration/tls.py) verified readiness with TLS 1.2 (ECDHE-RSA-AES256-GCM-SHA384) and TLS 1.3 (TLS_AES_256_GCM_SHA384). An unknown issuer and an incorrect hostname both failed. Strict certificate checks required the CA key-usage extension. A shared lab certificate should be replaced by separately rotated keys in production. This test covers server authentication, without mutual TLS. See [TLS setup](TLS.md).
+
+## Package delivery
+
+| Client | Result |
+|---|---|
+| pip | Downloaded packaging 25.0 on both deployments |
+| DNF | Loaded metadata and resolved liburing 2.9-2.fc43 on both |
+| Maven and Java 21 | Resolved the example release with dependency:get and ran the JAR, which printed Uplink Maven OK |
+| Podman | Pushed a test image, pulled through the virtual repository and compared manifest digests after recovery. A scanner push returned 403 |
+| Helm | Published an OCI chart and compared the virtual pulls with the original archive before and after recovery |
+| APT | On a disposable Ubuntu 24.04 client, disabled other sources, updated from Uplink and installed Cheese 44.1-1build4. Verified the installed version and source. Compared a restored package with the original |
+| pip and DNF offline | In a separate local integration test, warmed remote caches, stopped upstreams and exercised virtual repositories and member permissions |
+| S3 and Azure Blob | Separate HTTPS emulator tests with Moto and Azurite round-tripped 10 MiB and rejected corrupt content. Real cloud credentials, cluster failover and cloud restore remain untested |
+
+The signed APT snapshot served 198 packages for this installation. It is not a complete Ubuntu update mirror. The disposable client was powered off after testing. No host update sources were changed. The OCI test used Podman. Docker Engine was not independently exercised. Both OCI members were hosted repositories. See [operations](OPERATIONS.md) for repository layouts.
+
+## Repeat the workload
+
+Use an isolated deployment and throwaway identities only. Create a hosted generic repository called load and a populated PyPI repository called python. Configure a publisher writer and consumer reader. Configure scanner with [the three read-only OCI targets](ACCESS.md) and no other grants. Ensure the scanner cannot read hidden or load. The fixture expects the same disposable test password for all three identities, read from a protected file. Do not use production credentials.
+
+```bash
+export UPLINK_TEST_HOST=localhost UPLINK_TEST_PORT=19443
+export UPLINK_TEST_CA="$KEYDIR/ca.crt"
+export UPLINK_TEST_PASSWORD_FILE="$KEYDIR/test-password"
+python tests/integration/soak.py --seed --seconds 0
+python tests/integration/soak.py --seconds 7200 > results.jsonl
+# After recovery, point the port at the restored gateway.
+UPLINK_TEST_PORT=19444 python tests/integration/soak.py --verify --seconds 0
+```
+
+The [bounded client](../tests/integration/soak.py) opens a verified TLS connection for every operation. Each cycle mixes file downloads, uploads, package index requests, metadata reads and access assertions. The client checks bytes on file reads, the exact scanner repository list, anonymous rejection, denied reads, denied writes and denied registry access. Expected 401 and 403 responses count as successful checks. This is defensive regression testing, without an independent penetration assessment or certification. See [endpoint coverage](TESTING.md).
+
+The workload schedules batches at least 320 ms apart, cycling from one to four concurrent requests in ten-minute steps. Scale the transfer deployment from two to three replicas at one hour. Compare windows with matching concurrency. This experiment measures response under a fixed pacing limit. To evaluate additional nodes, use truly shared volumes and repeat with an external client, controlled placement and failover tests.

@@ -43,10 +43,34 @@ spec:
           readinessProbe:
             httpGet:
               path: /ready
+              scheme: {{ ternary "HTTPS" "HTTP" $.Values.tls.enabled }}
               port: 8080
             timeoutSeconds: 5
           {{- end }}
           env:
+            {{- if and (ne $role "api") (ne $.Values.blobs.provider "filesystem") }}
+            - name: UPLINK_BLOBS
+              value: {{ $.Values.blobs.provider | quote }}
+            - name: UPLINK_CONTAINER
+              value: {{ required "blobs.container is required" $.Values.blobs.container | quote }}
+            - name: UPLINK_BLOB_ENDPOINT
+              {{- if eq $.Values.blobs.provider "azure" }}
+              value: {{ required "Azure account URL required" $.Values.blobs.endpoint | quote }}
+              {{- else }}
+              value: {{ $.Values.blobs.endpoint | quote }}
+              {{- end }}
+            {{- if $.Values.blobs.credentialsSecret }}
+            {{- $keys := ternary (list "AWS_ACCESS_KEY_ID" "AWS_SECRET_ACCESS_KEY" "AWS_SESSION_TOKEN" "AWS_DEFAULT_REGION") (list "AZURE_STORAGE_KEY" "AZURE_CLIENT_ID" "AZURE_CLIENT_SECRET" "AZURE_TENANT_ID") (eq $.Values.blobs.provider "s3") }}
+            {{- range $key := $keys }}
+            - name: {{ $key }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.blobs.credentialsSecret }}
+                  key: {{ $key }}
+                  optional: true
+            {{- end }}
+            {{- end }}
+            {{- end }}
             - name: UPLINK_ROLE
               value: {{ $role }}
             - name: UPLINK_MAX_CONNECTIONS
@@ -55,6 +79,17 @@ spec:
             - name: UPLINK_PRIVATE_ORIGINS
               value: {{ default "" $.Values.privateOrigins | quote }}
             {{- end }}
+            {{- if and (eq $role "api") $.Values.metricsSecret }}
+            - name: UPLINK_SCRAPE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.metricsSecret | quote }}
+                  key: token
+            {{- end }}
+            - name: UPLINK_TLS
+              value: {{ ternary "1" "0" $.Values.tls.enabled | quote }}
+            - name: UPLINK_BACKUP
+              value: {{ ternary "1" "0" $.Values.backup.enabled | quote }}
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
@@ -87,8 +122,13 @@ spec:
               value: /mirror
             {{- end }}
           {{- $jwt := and (eq $.Values.auth.mode "jwt") (ne $role "worker") }}
-          {{- if or $jwt (ne $role "api") }}
+          {{- if or $.Values.tls.enabled $jwt (ne $role "api") }}
           volumeMounts:
+            {{- if $.Values.tls.enabled }}
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+            {{- end }}
             {{- if $jwt }}
             - name: issuer
               mountPath: /issuer
@@ -101,9 +141,19 @@ spec:
             {{- if eq $role "worker" }}
             - name: mirror
               mountPath: /mirror
+            {{- if $.Values.backup.enabled }}
+            - {name: backups, mountPath: /backups}
+            - {name: backup-key, mountPath: /run/backup, readOnly: true}
+            {{- end }}
             {{- end }}
             {{- end }}
       volumes:
+        {{- if $.Values.tls.enabled }}
+        - name: tls
+          secret:
+            secretName: {{ $.Values.tls.secret }}
+            defaultMode: 0440
+        {{- end }}
         {{- if $jwt }}
         - name: issuer
           secret:
@@ -114,6 +164,15 @@ spec:
           persistentVolumeClaim:
             claimName: {{ $.Values.storageClaim }}
         {{- if eq $role "worker" }}
+        {{- if $.Values.backup.enabled }}
+        - name: backups
+          persistentVolumeClaim:
+            claimName: {{ $.Values.backup.claim }}
+        - name: backup-key
+          secret:
+            secretName: {{ $.Values.backup.keySecret }}
+            defaultMode: 0440
+        {{- end }}
         - name: mirror
           persistentVolumeClaim:
             claimName: {{ $.Values.mirrorClaim }}

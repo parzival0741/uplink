@@ -4,3 +4,6 @@ zstandard==0.25.0
 defusedxml==0.7.1
 psycopg[binary]==3.3.10
 PyJWT[crypto]==2.15.1
+azure-identity==1.27.1
+azure-storage-blob==12.31.1
+boto3==1.45.3

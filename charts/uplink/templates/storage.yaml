@@ -1,0 +1,19 @@
+{{- range $key, $storage := .Values.storage }}
+{{- if and $storage.create (or (ne $key "backups") $.Values.backup.enabled) }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ index (dict "data" $.Values.storageClaim "mirror" $.Values.mirrorClaim "backups" $.Values.backup.claim) $key | quote }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [{{ $storage.accessMode | quote }}]
+  {{- if $storage.className }}
+  storageClassName: {{ $storage.className | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $storage.size | quote }}
+{{- end }}
+{{- end }}

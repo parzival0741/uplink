@@ -75,6 +75,13 @@ def account(connect, body, guard=None):
                 (name,),
             )
             db.execute("delete from members where subject=?", (name,))
+            db.execute(
+                "update rules set revision=revision+1 where name in (select name from principals where category='users' and subject=?)",
+                (name,),
+            )
+            db.execute(
+                "delete from principals where category='users' and subject=?", (name,)
+            )
             db.execute("delete from grants where subject=?", (name,))
             db.execute("delete from accounts where name=?", (name,))
             return

@@ -293,3 +293,222 @@ dialog:has(#grants) {
     flex-wrap: wrap;
   }
 }
+
+aside {
+  overflow-y: auto;
+  flex-shrink: 0;
+}
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 3px solid #1a8dcb;
+  outline-offset: 2px;
+}
+dialog {
+  max-height: 91vh;
+  overflow: auto;
+  border: 1px solid #dce4ec;
+  box-shadow: 0 24px 90px #10243b40;
+}
+dialog:has(#policyName) {
+  width: min(820px, 96vw);
+}
+dialog form {
+  gap: 14px;
+}
+dialog h2 {
+  margin: 0 0 14px;
+}
+.split,
+.charts,
+.stats {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.stats {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.stats h2 {
+  font-size: 25px;
+  font-variant-numeric: tabular-nums;
+}
+.chart svg {
+  display: block;
+  width: 100%;
+}
+.metricbar,
+.toggle {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.metricbar span {
+  flex: 1;
+  color: #52677e;
+}
+.gridwrap {
+  overflow: auto;
+  border: 1px solid #dce4ec;
+  border-radius: 9px;
+  background: white;
+  max-width: 100%;
+  margin-block: 12px;
+}
+.gridwrap table {
+  min-width: 0;
+}
+.gridwrap code {
+  display: block;
+  max-width: 470px;
+}
+#administration {
+  grid-template-columns: minmax(0, 1fr);
+}
+#administration h2 {
+  margin: 6px 0;
+}
+.badge {
+  background: #edf2fa;
+  color: #314b6b;
+  border-radius: 6px;
+  font-size: 12px;
+  display: inline-block;
+  margin: 2px;
+  padding: 3px 8px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.badge.group {
+  color: #4d37a4;
+  background: #eeeafe;
+}
+.badge.green {
+  color: #066554;
+  background: #d5f6ec;
+}
+.badge.amber {
+  color: #864615;
+  background: #fff1dd;
+}
+.permissions {
+  border: 0;
+  padding: 0;
+  display: flex;
+  gap: 12px;
+}
+.permissions legend {
+  padding: 0;
+  margin-bottom: 7px;
+}
+.permissions label,
+.picker label {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  border-radius: 7px;
+  cursor: pointer;
+  padding: 9px;
+}
+.permissions label {
+  border: 1px solid #c9d5e0;
+  flex: 1;
+}
+.permissions label:has(:checked) {
+  border-color: #0a807b;
+  background: #ebfbf7;
+}
+.permissions input,
+.picker input,
+.toggle input {
+  width: auto;
+  accent-color: #006d66;
+}
+.picker {
+  border: 1px solid #dce4ec;
+  overflow-y: auto;
+  height: 180px;
+  padding: 6px;
+  border-radius: 9px;
+  margin: 7px 0;
+}
+.picker label span:first-of-type {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.picker label:hover,
+.picker label:has(:checked) {
+  background: #e4f5f4;
+}
+.summary {
+  padding: 12px 15px;
+  background: #edf4fc;
+  border-left: 4px solid #4566c4;
+  border-radius: 5px;
+}
+.heat {
+  overflow: auto;
+  display: grid;
+  grid-template-columns: minmax(100px, 180px) repeat(24, minmax(22px, 1fr));
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+.heat span {
+  text-align: center;
+  color: #52677e;
+}
+.tile {
+  height: 26px;
+  border-radius: 3px;
+}
+@media (max-width: 850px) {
+  .charts,
+  .split {
+    grid-template-columns: 1fr;
+  }
+  .stats {
+    grid-template-columns: 1fr 1fr;
+  }
+  .admincard {
+    padding: 12px;
+  }
+  .permissions {
+    flex-wrap: wrap;
+  }
+  .gridwrap table {
+    min-width: 550px;
+  }
+}
+
+.navicon {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vertical-align: middle;
+  margin-right: 12px;
+}
+aside button {
+  display: flex;
+  align-items: center;
+}
+aside #profile {
+  padding-block: 12px;
+}
+aside .logo {
+  margin-bottom: 22px;
+}
+.admincard input[type="search"] {
+  width: min(100%, 500px);
+}
+.admincard button:first-of-type {
+  margin-left: 0;
+}
+#administration .gridwrap tr:hover td {
+  background: #f6fbfd;
+}

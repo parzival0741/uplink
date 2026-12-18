@@ -9,7 +9,7 @@ import tempfile
 from contextlib import closing
 from urllib.parse import unquote, urlsplit
 
-from uplink import indexes, packages, policies, sources, upstream
+from uplink import blobs, indexes, packages, policies, sources, upstream
 
 
 def store(
@@ -47,13 +47,15 @@ def store(
         if expected is not None and expected != digest:
             raise ValueError
         packages.validate(kind, path, tmp.name)
+        blobs.publish(tmp.name, digest)
         with closing(connect()) as db, db:
             if guard:
                 guard(db)
-            try:
-                os.link(tmp.name, root / digest)
-            except FileExistsError:
-                pass
+            if blobs.mode() == "filesystem":
+                try:
+                    os.link(tmp.name, root / digest)
+                except FileExistsError:
+                    pass
             immutable = kind != "generic" or expected is not None
             clause = (
                 "do nothing"
@@ -91,12 +93,14 @@ def download(handler, file, row=None):
         handler.end_headers()
         if handler.command != "HEAD":
             shutil.copyfileobj(src, handler.wfile, 1048576)
+            handler.sent_bytes = src.tell()
 
 
 def serve(h, connect, root):
     path = unquote(urlsplit(h.path).path)
     match = re.fullmatch(
-        "/(files|rpm|pypi|receive)/([a-z0-9][a-z0-9._-]{0,99})(?:/(.*))?", path
+        "/(files|rpm|pypi|receive|maven|deb)/([a-z0-9][a-z0-9._-]{0,99})(?:/(.*))?",
+        path,
     )
     if not match:
         raise LookupError
@@ -140,7 +144,7 @@ def serve(h, connect, root):
                 return h.reply(True)
             if not write:
                 raise policies.Forbidden
-        if protocol in ("rpm", "pypi") and (protocol != kind or write):
+        if protocol in ("rpm", "pypi", "maven", "deb") and (protocol != kind or write):
             raise LookupError
         if not name:
             raise LookupError
@@ -215,4 +219,5 @@ def serve(h, connect, root):
         ).fetchone()
         if not row:
             raise LookupError
-    return download(h, root / row[0], row)
+    with blobs.materialize(root, row[0]) as source:
+        return download(h, source, row)

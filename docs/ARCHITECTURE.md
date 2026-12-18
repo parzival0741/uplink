@@ -1,50 +1,52 @@
 # How Uplink works
 
-## Request routing
+## Which service handles my request?
 
 ```mermaid
-flowchart LR
-  Browser[Browser] --> Web[Nginx gateway]
-  Clients[pip, DNF, curl] --> Web
-  Web -->|Sign-in, users, policies, catalog| API[Management API]
-  Web -->|Packages, files, receive| X[Transfer replicas]
-  API --> DB[(PostgreSQL)]
-  X -->|Session, policy, digest| DB
-  X -->|Stream| Blob[(Shared encrypted volume)]
-  X -->|Build on demand| RPM[createrepo_c]
-  RPM --> Blob
-  Worker[Mirror worker] --> DB
-  Blob --> Worker
-  Worker --> Out[(Mirror volume)]
+flowchart TD
+  User[Console or package client] --> Edge[Web gateway]
+  Edge -->|Sign in, catalog, settings| API[Management API]
+  Edge -->|Files, indexes, receive| Transfer[Transfer replicas]
+  Edge -->|Container images and charts| Registry[Distribution]
+  Registry -. authorization via gateway .-> Transfer
 ```
 
-The API serves the console assets. Transfer replicas check authentication and authorization without forwarding package bytes through the API. An API outage prevents new browser logins and catalog changes. Existing CLI transfers still require a healthy gateway, database and filesystem. New claims must support hard links, advisory locking and atomic rename. Encryption is a storage prerequisite.
+Only the gateway faces clients. The gateway checks each registry request with a transfer replica before forwarding bytes to Distribution. Existing authenticated package requests can continue through transfer replicas during an API outage. The registry scales with the number of web pods. See [registry sequence](OCI.md) and [TLS boundaries](TLS.md).
 
-## From publication to install
+## Where does data live?
+
+```mermaid
+flowchart TD
+  A[API] -->|Accounts, settings| DB[(PostgreSQL)]
+  T[Transfers] -->|Paths, permissions, hashes| DB
+  T -->|Immutable bytes| B[(Filesystem, S3 or Azure Blob)]
+  T -->|Stage and index| V[(Shared data PVC)]
+  R[Distribution] -->|Images, manifests and charts| V
+```
+
+The data PVC remains necessary in object mode. Storage and deployment choices are covered in [storage](STORAGE.md). The worker handles [replication](REPLICATION.md), [online backups](BACKUPS.md) and telemetry cleanup. Each has a separate diagram.
+
+## From publish to install
 
 ```mermaid
 sequenceDiagram
-  actor Publisher
+  actor Writer
   participant T as Transfer
-  participant D as PostgreSQL
-  participant V as Volume
-  actor Installer
-  Publisher->>T: PUT /files/repo/filename
-  T->>D: Authenticate and check write permission
-  T->>V: Stream temporary file and calculate SHA-256
-  T->>T: Check format
-  T->>D: Lock repository and recheck permission
-  T->>V: Link content by digest
-  T->>D: Commit path, properties and package lookup
-  T-->>Publisher: Digest
-  Installer->>T: GET project page or repomd.xml
-  T->>D: Check read scope and query catalog
-  T-->>Installer: Authorized index
-  Installer->>T: GET package
-  T->>D: Recheck access
-  T->>V: Open digest
-  T-->>Installer: Stream bytes
+  participant S as Storage
+  participant P as Catalog
+  actor Reader
+  Writer->>T: Upload package
+  T->>P: Check publish access
+  T->>S: Stage, hash and validate bytes
+  T->>P: Recheck access and commit path with digest
+  T-->>Writer: SHA-256
+  Reader->>T: Request package
+  T->>P: Check read access and resolve digest
+  T->>S: Open verified content
+  T-->>Reader: Stream package bytes
 ```
+
+A rejected or interrupted publish cannot create an authorized catalog entry. Object uploads may leave unreferenced data if the final commit fails. Plan a lifecycle policy for orphan cleanup.
 
 RPM metadata is generated on the first index request after the set of files changes. A per-repository filesystem lock serializes generation. Checksum-named metadata is published before repomd.xml. Existing checksum files remain available for older clients. This preview scans the repository and retains old metadata. Large installations should move indexing to a bounded job queue and add retention.
 
@@ -91,5 +93,5 @@ sources.py stores the mode, immutable origin identity and ordered membership. in
 - [Identity enrollment and authorization](ACCESS.md) covers providers.py, sessions.py, trust.py, policies.py and the admin.js forms.
 - [Registry request sequence](OCI.md) covers registry.py, the internal authorization subrequest and Distribution.
 - [Replication trust](REPLICATION.md) covers downstream permission and integrity checks.
-- [Monitoring pipeline](OBSERVABILITY.md) is the proposed event flow. See [engineering direction](ENGINEERING.md) for the next refactoring steps.
-- [Recovery set](BACKUPS.md) covers offline capture, independent storage and isolated restore.
+- [Monitoring pipeline](OBSERVABILITY.md) shows the console and exporter paths. See [engineering direction](ENGINEERING.md) for the next refactoring steps.
+- [Recovery set](BACKUPS.md) covers online capture, independent storage and isolated restore.

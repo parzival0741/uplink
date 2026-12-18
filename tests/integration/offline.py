@@ -217,9 +217,7 @@ with tempfile.TemporaryDirectory() as tmp:
             # Start a fresh HTTP listener over the same catalog and storage.
             server.shutdown()
             server.server_close()
-            server = u.LimitedServer(
-                ("127.0.0.1", int(host.split(":")[1])), u.Handler
-            )
+            server = u.LimitedServer(("127.0.0.1", int(host.split(":")[1])), u.Handler)
             threading.Thread(target=server.serve_forever, daemon=True).start()
         print("Running", phase, flush=True)
         subprocess.run(

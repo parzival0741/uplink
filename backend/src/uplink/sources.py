@@ -29,7 +29,11 @@ def save(db, repo, kind, body, new):
     mode = body.get("mode", "hosted")
     members = []
     url = ""
-    if mode != "hosted" and kind not in ("rpm", "pypi"):
+    if (
+        mode != "hosted"
+        and kind not in ("rpm", "pypi")
+        and not (kind == "oci" and mode == "virtual")
+    ):
         raise ValueError
     if mode == "virtual":
         members = body["members"]
@@ -85,7 +89,7 @@ def members(db, repo, h):
     for member in definition["members"]:
         if getattr(h, "package_access", False):
             if db.execute(
-                "select (f.restricted+t.restricted) from formats f join type_rules t on t.kind=f.kind where repo=?",
+                "select (f.restricted+t.restricted+ (select count(*) from rule_targets where repo=f.repo)) from formats f join type_rules t on t.kind=f.kind where repo=?",
                 (member,),
             ).fetchone()[0]:
                 raise policies.Forbidden

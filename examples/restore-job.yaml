@@ -1,0 +1,44 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: uplink-restore
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 10001
+        runAsGroup: 10001
+        runAsNonRoot: true
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+      - name: recover
+        image: registry.example.org/team/uplink:0.9.0
+        command: ["python","-m","uplink.restore","/backups/source.gpg"]
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities: {drop: ["ALL"]}
+        env:
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef: {name: uplink-config, key: DATABASE_URL}
+        volumeMounts:
+        - {name: data, mountPath: /app/data}
+        - {name: mirror, mountPath: /mirror}
+        - {name: backups, mountPath: /backups, readOnly: true}
+        - {name: tls, mountPath: /tls, readOnly: true}
+        - {name: key, mountPath: /run/backup, readOnly: true}
+      volumes:
+      - name: data
+        persistentVolumeClaim: {claimName: uplink-data}
+      - name: mirror
+        persistentVolumeClaim: {claimName: uplink-mirror}
+      - name: backups
+        persistentVolumeClaim: {claimName: uplink-backups}
+      - name: tls
+        secret: {secretName: uplink-tls, defaultMode: 0440}
+      - name: key
+        secret: {secretName: uplink-backup-key, defaultMode: 0440}

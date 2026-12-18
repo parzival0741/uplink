@@ -33,3 +33,9 @@ Groups, repository and artifact-type grants, LDAPS bind configuration, signed OA
 - **High priority — backups and disaster recovery.** Manual encrypted cold backup and an isolated fixture restore are available. Agree on recovery point and time objectives, automate consistent database and volume snapshots, provision immutable off-site storage and key escrow, enforce approved retention, monitor freshness and run recurring restore drills. Require successful OCI and package pulls after restoration. See [recovery](BACKUPS.md).
 - **Security evidence.** Extend [HTTP tests](TESTING.md) to full gateway and provider combinations, signed image verification, dependency scans, production TLS and independent review. Replace the bounded development server and add database pooling.
 - **Chart lifecycle.** Add Kubernetes upgrade and rollback tests with populated data. Preserve selectors and settings across upgrades.
+
+## 0.9 progress
+
+Delivered online scheduled backups, retention, isolated restore, named policies, virtual OCI reads, hosted Maven and APT layouts, TLS-only chart configuration, claim provisioning, S3 and Azure package adapters, console charts, heat maps and aggregate Prometheus metrics.
+
+Next verify live cloud identities, multi-node failure recovery and automated off-site key escrow. Add registry proxy caching, per-workload TLS identities, explicit per-policy revocation previews, indexed OCI inventory, signed image enforcement, long-term audit export and traces. The wiki task remains open.

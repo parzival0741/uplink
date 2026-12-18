@@ -1,8 +1,10 @@
 # Uplink
 
-Apache-2.0 artifact repository and browser console. **0.8 developer preview** hosts Python packages for pip, RPM repositories for DNF, generic files and optional OCI namespaces for Docker images and Helm charts.
+Apache-2.0 artifact repository and browser console. **0.9 developer preview** serves Python wheels, RPM packages, Maven releases, signed APT snapshots, generic files, OCI images and Helm charts.
 
-[Documentation](docs/README.md) · [Helm installation](docs/HELM.md) · [Security checks](docs/TESTING.md) · [Backup and restore](docs/BACKUPS.md) · [Roadmap](docs/ROADMAP.md)
+[Quick start](docs/QUICKSTART.md) · [Documentation](docs/README.md) · [Helm installation](docs/HELM.md) · [Security checks](docs/TESTING.md) · [Backup and restore](docs/BACKUPS.md) · [Roadmap](docs/ROADMAP.md)
+
+[Monitoring](docs/OBSERVABILITY.md) · [Storage and scaling](docs/STORAGE.md) · [Verification report](docs/VERIFICATION.md)
 
 ## Repository layout
 
