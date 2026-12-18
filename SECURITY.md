@@ -26,3 +26,11 @@ Mount encrypted filesystems for both PVCs, PostgreSQL, temporary storage and bac
 The single-node evaluation uses a LUKS2 volume for the artifact store, mirror and database. It is not a production key management design. The example NetworkPolicy assumes the release name and namespace uplink and a PostgreSQL pod labeled app=postgres. Adapt the selectors before applying. It restricts inbound connections to internal services. Also restrict gateway access and egress according to site policy.
 
 Before production, address global roles, connection limits, login throttling, audit logging, quotas, database least privilege, backups and denial-of-service controls. The current Python HTTP server is a development server.
+
+## Console sessions
+
+Local mode requires a first-use password change for the bootstrap administrator, including on upgrades from 0.3 without an administrator account row. Choose a unique initial secret. A known test password permits anyone with network access to claim the first login. Keep the test service isolated. Do not roll back to versions that accept an old bootstrap secret directly.
+
+The console uses fixed /sign-in and /console paths. No return URL is honored. The server requires a session cookie and a matching tab token for mutations. Login rotates the current browser session. Switching identities, signing out or changing an account revokes its previous session as applicable. Authorization is checked again when publishing uploads. An invalid or expired session returns HTTP 401 and the client discards its form without replaying it. Server sessions expire after 15 minutes without authenticated API activity or eight hours total.
+
+Use HTTPS and leave auth.secureCookie enabled outside loopback development. The development exception is UPLINK_SECURE_COOKIE=false. With JWT mode the gateway must forward the current access token on every request. CLI clients may still authenticate directly using HTTP Basic or Bearer credentials. Test browser isolation with python tests/browser_sessions.py after installing Playwright Chromium.

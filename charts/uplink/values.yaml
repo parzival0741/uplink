@@ -1,5 +1,5 @@
-image: uplink:0.3.0
-webImage: uplink-web:0.3.0
+image: uplink:0.4.0
+webImage: uplink-web:0.4.0
 existingSecret: uplink-config
 storageClaim: uplink-data
 mirrorClaim: uplink-mirror
@@ -18,3 +18,4 @@ auth:
   issuer: ""
   audience: ""
   publicKeySecret: uplink-issuer
+  secureCookie: true

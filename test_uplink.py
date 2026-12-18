@@ -43,6 +43,5 @@ class Tests(unittest.TestCase):
         file.write_text('abc')
         with patch.dict(os.environ,dict(TOKEN_FILE=str(file),UPLINK_PASSWORD='p'),clear=True):
             self.assertTrue(u.authorized('Bearer abc'))
-            self.assertTrue(u.authorized('Basic YWRtaW46cA=='))
             file.write_text('xyz')
             self.assertFalse(u.authorized('Bearer abc'))

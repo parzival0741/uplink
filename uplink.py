@@ -1,6 +1,7 @@
 """Uplink artifact services."""
 
 import base64
+from http.cookies import SimpleCookie
 import hashlib
 import hmac
 import json
@@ -47,6 +48,8 @@ def init():
         else:
             db.execute("pragma journal_mode=wal")
         schema = """
+        create table if not exists sessions(id text primary key, name text, role text, proof text, csrf text, created bigint, touched bigint);
+        create index if not exists session_owner on sessions(name);
         create table if not exists accounts(name text primary key, role text, salt text, verifier text);
         create table if not exists repos(name text primary key, enabled integer default 0);
         create table if not exists files(repo text, path text, digest text, metadata text,
@@ -55,14 +58,26 @@ def init():
         """
         for statement in schema.strip().rstrip(";").split(";"):
             db.execute(statement)
+        if (
+            LOCAL
+            and admin_secret()
+            and not db.execute("select 1 from accounts where name='admin'").fetchone()
+        ):
+            salt = secrets.token_hex(16)
+            db.execute(
+                "insert into accounts values ('admin','pending',?,?) on conflict do nothing",
+                (salt, derive(admin_secret(), salt)),
+            )
 
 
-def configure(names, action):
+def configure(names, action, guard=None):
     if not names or any(
         not re.fullmatch("[a-z0-9][a-z0-9._-]{0,99}", n) for n in names
     ):
         raise ValueError
     with closing(connect()) as db, db:
+        if guard:
+            guard(db)
         if action == "create":
             for name in names:
                 db.execute(
@@ -79,7 +94,7 @@ def configure(names, action):
                     raise ValueError
 
 
-def store(repo, path, stream, length, metadata):
+def store(repo, path, stream, length, metadata, guard=None):
     if not isinstance(metadata, dict) or any(type(v) != str for v in metadata.values()):
         raise ValueError
     with closing(connect()) as db, db:
@@ -96,15 +111,17 @@ def store(repo, path, stream, length, metadata):
             length -= len(chunk)
         tmp.flush()
         digest = sha.hexdigest()
-        try:
-            os.link(tmp.name, ROOT / digest)
-        except FileExistsError:
-            pass
-    with closing(connect()) as db, db:
-        db.execute(
-            "insert into files values (?,?,?,?,0) on conflict(repo,path) do update set digest=excluded.digest, metadata=excluded.metadata,copied=0",
-            (repo, path, digest, json.dumps(metadata)),
-        )
+        with closing(connect()) as db, db:
+            if guard:
+                guard(db)
+            try:
+                os.link(tmp.name, ROOT / digest)
+            except FileExistsError:
+                pass
+            db.execute(
+                "insert into files values (?,?,?,?,0) on conflict(repo,path) do update set digest=excluded.digest, metadata=excluded.metadata,copied=0",
+                (repo, path, digest, json.dumps(metadata)),
+            )
         return digest
 
 
@@ -153,15 +170,11 @@ def worker():
 
 
 def authorized(header):
-    for name, prefix in [("TOKEN", "Bearer "), ("PASSWORD", "Basic ")]:
-        file = os.getenv(name + "_FILE")
-        secret = Path(file).read_text().strip() if file else os.getenv("UPLINK_" + name)
-        if secret:
-            if name == "PASSWORD":
-                secret = base64.b64encode(("admin:" + secret).encode()).decode()
-            if hmac.compare_digest(header.encode(), (prefix + secret).encode()):
-                return True
-    return False
+    file = os.getenv("TOKEN_FILE")
+    token = Path(file).read_text().strip() if file else os.getenv("UPLINK_TOKEN")
+    return bool(
+        token and hmac.compare_digest(header.encode(), ("Bearer " + token).encode())
+    )
 
 
 def derive(password, salt):
@@ -175,6 +188,11 @@ def identity(header):
         from trust import authenticate
 
         return authenticate(header)
+    with closing(connect()) as db:
+        if db.execute(
+            "select 1 from accounts where name='admin' and role='pending'"
+        ).fetchone():
+            return None
     if authorized(header):
         return "admin", "admin"
     if header.startswith("Basic "):
@@ -193,11 +211,14 @@ def identity(header):
     return None
 
 
-def account(body):
+def account(body, guard=None):
     name = body["name"]
     if name == "admin" or not re.fullmatch("[a-z0-9][a-z0-9._-]{0,63}", name):
         raise ValueError
     with closing(connect()) as db, db:
+        if guard:
+            guard(db)
+        db.execute("delete from sessions where name=?", (name,))
         if body["action"] == "disable":
             db.execute("delete from accounts where name=?", (name,))
             return
@@ -218,7 +239,184 @@ def account(body):
         )
 
 
+LOCAL = os.getenv("UPLINK_AUTH", "local") == "local"
+SECURE = os.getenv("UPLINK_SECURE_COOKIE", "true") == "true"
+COOKIE = "__Host-uplink" if SECURE else "uplink_lab"
+
+
+def digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def admin_secret():
+    path = os.getenv("PASSWORD_FILE")
+    return Path(path).read_text().strip() if path else os.getenv("UPLINK_PASSWORD", "")
+
+
 class Handler(BaseHTTPRequestHandler):
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'",
+        )
+        super().end_headers()
+
+    def redirect(self):
+        self.send_response(303)
+        self.send_header("Location", "/sign-in")
+        self.end_headers()
+
+    def html(self, file):
+        data = (
+            Path(__file__)
+            .with_name(file)
+            .read_bytes()
+            .replace(b"__MODE__", b"local" if LOCAL else b"jwt")
+        )
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def set_cookie(self, value, age):
+        self.send_header(
+            "Set-Cookie",
+            f"{COOKIE}={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}"
+            + ("; Secure" if SECURE else ""),
+        )
+
+    def login(self):
+        n = int(self.headers.get("Content-Length", "-1"))
+        if (
+            self.path != "/session"
+            or self.headers.get("X-Uplink-Login") != "1"
+            or self.headers.get("Content-Type") != "application/json"
+            or "Transfer-Encoding" in self.headers
+            or not 0 < n <= 4096
+        ):
+            return self.send_error(400)
+        body = json.loads(self.rfile.read(n))
+        if not isinstance(body, dict):
+            raise ValueError
+        if LOCAL:
+            name, password = body["username"], body["password"]
+            if not isinstance(password, str) or not re.fullmatch(
+                "[a-z0-9][a-z0-9._-]{0,63}", name
+            ):
+                raise ValueError
+            with closing(connect()) as db, db:
+                pending = db.execute(
+                    "select salt,verifier from accounts where name='admin' and role='pending'"
+                ).fetchone()
+                if pending:
+                    if name != "admin" or not hmac.compare_digest(
+                        derive(password, pending[0]), pending[1]
+                    ):
+                        raise PermissionError
+                    if "replacement" not in body:
+                        return self.reply({"reset": True})
+                    replacement = body["replacement"]
+                    if (
+                        not isinstance(replacement, str)
+                        or not 12 <= len(replacement.strip()) <= 256
+                        or replacement.strip() == password.strip()
+                    ):
+                        raise ValueError
+                    salt = secrets.token_hex(16)
+                    if not db.execute(
+                        "update accounts set role='admin',salt=?,verifier=? where name='admin' and role='pending' and verifier=?",
+                        (salt, derive(replacement, salt), pending[1]),
+                    ).rowcount:
+                        raise PermissionError
+                    db.execute("delete from sessions")
+                    return self.reply({"changed": True})
+                if "replacement" in body:
+                    raise PermissionError
+            user = identity(
+                "Basic " + base64.b64encode(f"{name}:{password}".encode()).decode()
+            )
+        else:
+            user = identity(self.auth)
+        if not user:
+            raise PermissionError
+        name, role = user
+        raw, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        now = int(time.time())
+        with closing(connect()) as db, db:
+            proof = "jwt"
+            if LOCAL:
+                row = db.execute(
+                    "select role,salt,verifier from accounts where name=?", (name,)
+                ).fetchone()
+                if (
+                    not row
+                    or row[0] != role
+                    or not hmac.compare_digest(derive(password, row[1]), row[2])
+                ):
+                    raise PermissionError
+                proof = row[2]
+            db.execute(
+                "delete from sessions where id=? or touched<=? or created<=?",
+                (self.sid, now - 900, now - 28800),
+            )
+            db.execute(
+                "insert into sessions values (?,?,?,?,?,?,?)",
+                (digest(raw), name, role, proof, digest(csrf), now, now),
+            )
+        self.send_response(200)
+        self.set_cookie(raw, 28800)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps({"csrf": csrf}).encode())
+
+    def validate(self, db, page=False):
+        now = int(time.time())
+        row = db.execute(
+            "select name,role,proof,csrf from sessions where id=? and touched>? and created>?",
+            (self.sid, now - 900, now - 28800),
+        ).fetchone()
+        if not row:
+            return None
+        name, role, proof, csrf = row
+        download = self.command == "GET" and self.path.startswith("/files/")
+        if not (page or download) and not hmac.compare_digest(csrf, digest(self.token)):
+            return None
+        if not LOCAL:
+            if proof != "jwt" or identity(self.auth) != (name, role):
+                return None
+        elif not db.execute(
+            "select 1 from accounts where name=? and role=? and verifier=?",
+            (name, role, proof),
+        ).fetchone():
+            return None
+        return name, role
+
+    def session(self, page=False):
+        with closing(connect()) as db, db:
+            user = self.validate(db, page)
+            if user and not page:
+                db.execute(
+                    "update sessions set touched=? where id=?",
+                    (int(time.time()), self.sid),
+                )
+            return user
+
+    def guard(self, db):
+        # Recheck the authorization at commit, after streaming or reading the body.
+        if self.sid:
+            if not db.execute(
+                "update sessions set touched=touched where id=?", (self.sid,)
+            ).rowcount:
+                raise PermissionError
+            user = self.validate(db)
+        else:
+            user = identity(self.auth)
+        if user != (self.user, self.role):
+            raise PermissionError
+
     def reply(self, obj):
         data = json.dumps(obj).encode()
         self.send_response(200)
@@ -231,21 +429,52 @@ class Handler(BaseHTTPRequestHandler):
             with closing(connect()) as db:
                 db.execute("select 1 from repos limit 1")
             return self.reply(True)
-        user = identity(self.headers.get("Authorization", ""))
-        if not user:
-            self.send_response(401)
-            self.send_header(
-                "WWW-Authenticate",
-                'Basic realm="Uplink"'
-                if os.getenv("UPLINK_AUTH", "local") == "local"
-                else "Bearer",
-            )
-            self.end_headers()
-            return
-        self.user, self.role = user
-        target = urlsplit(self.path).path
-        if ROLE != "all" and (target.startswith("/files/")) != (ROLE == "transfer"):
+        try:
+            self.dispatch()
+        except PermissionError:
+            self.send_error(401)
+        except (ValueError, TypeError, KeyError):
+            self.send_error(400)
+
+    def dispatch(self):
+        path = urlsplit(self.path).path
+        if ROLE != "all" and path.startswith("/files/") != (ROLE == "transfer"):
             return self.send_error(404)
+        self.sid = ""
+        self.auth = self.headers.get("Authorization", "")
+        self.token = self.headers.get("X-Uplink-Session", "")
+        cookie = SimpleCookie()
+        cookie.load(self.headers.get("Cookie", ""))
+        if COOKIE in cookie:
+            self.sid = digest(cookie[COOKIE].value)
+        if self.command == "GET" and path in ("/", "/sign-in", "/console"):
+            if self.path not in ("/sign-in", "/console"):
+                return self.redirect()
+            if path == "/sign-in":
+                return self.html("signin.html")
+            if not self.sid or not self.session(page=True):
+                return self.redirect()
+            return self.html("index.html")
+        if self.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
+            return self.send_error(403)
+        if path == "/session" and self.command == "POST":
+            return self.login()
+        if self.sid or self.token:
+            user = self.session()
+        elif self.headers.get("Sec-Fetch-Mode") and self.command != "GET":
+            user = None
+        else:
+            user = identity(self.auth)
+        if not user:
+            raise PermissionError
+        if self.path == "/logout" and self.command == "POST" and self.sid:
+            with closing(connect()) as db, db:
+                db.execute("delete from sessions where id=?", (self.sid,))
+            self.send_response(204)
+            self.set_cookie("", 0)
+            return self.end_headers()
+        self.user, self.role = user
+        target = path
         if self.role != "admin" and (
             target == "/users"
             or self.command == "POST"
@@ -274,18 +503,12 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError
             body = json.loads(self.rfile.read(length))
             if url.path == "/users":
-                account(body)
+                account(body, self.guard)
                 return self.reply(True)
             if not isinstance(body["names"], list):
                 raise ValueError
-            configure(body["names"], body["action"])
+            configure(body["names"], body["action"], self.guard)
             return self.reply(True)
-        if self.command == "GET" and url.path == "/":
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("X-Frame-Options", "DENY")
-            self.end_headers()
-            return self.wfile.write(Path(__file__).with_name("index.html").read_bytes())
         with closing(connect()) as db:
             if self.command == "GET":
                 if url.path == "/me":
@@ -293,7 +516,7 @@ class Handler(BaseHTTPRequestHandler):
                 if url.path == "/users":
                     return self.reply(
                         db.execute(
-                            "select name,role from accounts order by name"
+                            "select name,role from accounts where name!='admin' order by name"
                         ).fetchall()
                     )
                 if url.path == "/artifacts":
@@ -338,6 +561,7 @@ class Handler(BaseHTTPRequestHandler):
                         self.rfile,
                         length,
                         json.loads(self.headers.get("X-Metadata", "{}")),
+                        self.guard,
                     )
                 )
             if self.command != "GET":

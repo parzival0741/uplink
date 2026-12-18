@@ -24,7 +24,8 @@ def start(role, port):
             },
             UPLINK_ROLE=role,
             PORT=str(port),
-            UPLINK_PASSWORD="testpassword",
+            UPLINK_PASSWORD="temporary",
+            UPLINK_SECURE_COOKIE="false",
         ),
     )
     servers.append(p)
@@ -55,7 +56,17 @@ try:
     start("transfer", 18082)
     start("worker", 18083)
     start("all", 18084)
-    time.sleep(1)
+    time.sleep(2)
+    c = http.client.HTTPConnection("127.0.0.1", 18080)
+    c.request(
+        "POST",
+        "/session",
+        json.dumps(
+            dict(username="admin", password="temporary", replacement="testpassword")
+        ),
+        {"Content-Type": "application/json", "X-Uplink-Login": "1"},
+    )
+    assert json.loads(c.getresponse().read())["changed"]
     request(18080, "/repos", "POST", '{"action":"create","names":["west","east"]}')
     request(18080, "/repos", "POST", '{"action":"enable","names":["west","east"]}')
     request(
@@ -76,12 +87,14 @@ try:
     print("transfer OK")
     with sync_playwright() as pw:
         b = pw.chromium.launch()
-        page = b.new_page(
-            http_credentials={"username": "admin", "password": "testpassword"}
-        )
+        page = b.new_page()
         page.set_default_timeout(4500)
         page.on("pageerror", lambda e: print(e))
         page.goto("http://127.0.0.1:18084/")
+
+        page.fill("#user", "admin")
+        page.fill("#pass", "testpassword")
+        page.click("#submit")
 
         def click(label):
             page.get_by_role("button", name=label, exact=True).click()

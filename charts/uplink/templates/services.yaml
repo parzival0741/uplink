@@ -6,6 +6,7 @@ metadata:
   name: {{ $name }}-gateway
 data:
   default.conf: |
+    limit_req_zone $binary_remote_addr zone=login:1m rate=10r/m;
     server {
       listen 8080;
       client_max_body_size 0;
@@ -16,7 +17,7 @@ data:
       proxy_send_timeout 600s;
       add_header X-Frame-Options DENY always;
       add_header X-Content-Type-Options nosniff always;
-      location = / { root /usr/share/nginx/html; try_files /index.html =404; }
+      location = /session { limit_req zone=login burst=10 nodelay; proxy_pass http://{{ $name }}-api:8080; }
       location = /ready { return 200 'ready'; }
       location /files/ { proxy_pass http://{{ $name }}-transfer:8080; }
       location / { proxy_pass http://{{ $name }}-api:8080; }
@@ -99,6 +100,8 @@ spec:
                   name: {{ $.Values.existingSecret }}
                   key: DATABASE_URL
             {{- if ne $role "worker" }}
+            - name: UPLINK_SECURE_COOKIE
+              value: {{ $.Values.auth.secureCookie | quote }}
             - name: UPLINK_AUTH
               value: {{ $.Values.auth.mode | quote }}
             {{- if eq $.Values.auth.mode "jwt" }}

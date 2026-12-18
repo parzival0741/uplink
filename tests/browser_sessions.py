@@ -1,0 +1,98 @@
+"""Run against an isolated local SQLite catalog. Requires Playwright Chromium."""
+
+import base64
+import http.client
+import os
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+
+def run():
+    port = 18767
+    base = f"http://127.0.0.1:{port}"
+
+    def basic(password):
+        c = http.client.HTTPConnection("127.0.0.1", port)
+        c.request(
+            "GET",
+            "/repos",
+            headers={
+                "Authorization": "Basic "
+                + base64.b64encode(("admin:" + password).encode()).decode()
+            },
+        )
+        return c.getresponse().status
+
+    with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
+        proc = subprocess.Popen(
+            [sys.executable, str(Path("uplink.py").resolve())],
+            cwd=tmp,
+            env={
+                "UPLINK_PASSWORD": "password",
+                "PORT": str(port),
+                "UPLINK_SECURE_COOKIE": "false",
+            },
+        )
+        try:
+            browser = pw.chromium.launch()
+            time.sleep(0.6)
+            context = browser.new_context()
+            page = context.new_page()
+            page.set_default_timeout(5000)
+
+            def login(p, secret):
+                p.fill("#user", "admin")
+                p.fill("#pass", secret)
+                p.click("#submit")
+
+            page.goto(base + "/console?next=https://invalid.example")
+            assert page.url == base + "/sign-in"
+            assert basic("password") == 401
+            login(page, "password")
+            page.locator("#fresh").wait_for()
+            assert not context.cookies()
+            page.fill("#fresh", "new-test-password")
+            page.fill("#confirm", "new-test-password")
+            page.click("#submit")
+            page.get_by_text("Password updated.", exact=False).wait_for()
+            assert basic("password") == 401
+            assert basic("new-test-password") == 200
+            login(page, "new-test-password")
+            page.wait_for_url(base + "/console")
+            page.click("#add")
+            page.fill("#names", "forbidden")
+            other = context.new_page()
+            other.goto(base + "/")
+            login(other, "new-test-password")
+            other.wait_for_url(base + "/console")
+            page.click("#editor .primary")
+            page.wait_for_url(base + "/sign-in")
+            with sqlite3.connect(Path(tmp) / "data/index.db") as db:
+                assert not db.execute("select * from repos").fetchall()
+                db.execute("update sessions set touched=0")
+            other.click("#add")
+            other.fill("#names", "expired")
+            other.click("#editor .primary")
+            other.wait_for_url(base + "/sign-in")
+            with sqlite3.connect(Path(tmp) / "data/index.db") as db:
+                assert not db.execute("select * from repos").fetchall()
+            login(other, "new-test-password")
+            other.click("#logout")
+            other.wait_for_url(base + "/sign-in")
+            other.goto(base + "/console")
+            assert other.url == base + "/sign-in"
+            print(
+                "PASS rotation, fixed redirects, session replacement, expiration and logout"
+            )
+        finally:
+            proc.terminate()
+            proc.wait()
+
+
+if __name__ == "__main__":
+    run()

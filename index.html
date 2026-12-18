@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Uplink · Console</title>
-<style>
+<style>html:not(.verified) body{visibility:hidden}
 *{box-sizing:border-box}body{margin:0;background:#f5f7fa;color:#172942;font:14px/1.5 system-ui,sans-serif;display:flex}
 aside{background:#10243b;color:#dce7f3;width:224px;height:100vh;position:sticky;top:0;padding:28px 18px;display:flex;flex-direction:column;gap:6px}
 .logo{font-size:22px;letter-spacing:3px;font-weight:750;color:white;margin:0 10px 34px}
@@ -25,7 +25,7 @@ dialog{width:450px;padding:24px}dialog::backdrop{background:#0c1c3366}dialog for
 <button id=repos onclick="go('repos')">▤　Repositories</button>
 <button id=artifacts onclick="go('artifacts')">◇　Artifacts</button>
 <button id=users hidden onclick="go('users')">◎　Users</button>
-<div id=profile></div></aside>
+<div id=profile></div><button id=logout>Sign out</button></aside>
 <main><small id=crumb>Workspace</small>
 <header><div><h1 id=title>Repositories</h1><div id=hint></div></div><button id=add class=primary hidden></button></header>
 <form id=search><input class=grow id=query placeholder="Filter by name" aria-label="Filter"><button>Search</button><button type=button onclick="load()">Refresh</button></form>
@@ -39,8 +39,29 @@ document.getElementById("modal").onclose=()=>document.getElementById("editor").r
 const $=id=>document.getElementById(id), selected=new Set()
 let view='repos',repo='',role,admin,historyKeys=[''],version=0,filter=''
 function message(text='',error=false){$('status').textContent=text;$('status').className=error?'error':''}
+const csrf=sessionStorage.getItem('uplink')
+let leaving=false,idle
+function lock(){
+ leaving=true
+ document.documentElement.classList.remove('verified')
+ sessionStorage.removeItem('uplink')
+ location.replace('/sign-in')
+}
+function resetIdle(){clearTimeout(idle);idle=setTimeout(lock,900000)}
+if(!csrf)lock()
+addEventListener('pageshow',e=>{if(e.persisted) lock()})
+addEventListener('pagehide',()=>document.documentElement.classList.remove('verified'))
+$('logout').onclick=async()=>{
+ try{await api('/logout',{})}finally{lock()}
+}
 async function api(url,body){
- const r=await fetch(url,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'})
+ if(leaving||!csrf)throw Error('Sign in again.')
+ const headers={'X-Uplink-Session':csrf}
+ if(body)headers['Content-Type']='application/json'
+ const r=await fetch(url,{method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined,redirect:'error',cache:'no-store',mode:'same-origin'})
+ if(r.status===401){lock();throw Error('Session ended.')}
+ if(r.ok)resetIdle()
+ if(r.status===204)return
  if(!r.ok)throw Error('Request failed ('+r.status+'). Check permissions and input.')
  return r.json()
 }
@@ -134,13 +155,10 @@ function upload(){
  const url=fileURL(path)
  const existing=await api('/artifacts?'+new URLSearchParams({repo,q:path}))
  if(existing.some(r=>r[0]===path)&&!confirm('Replace '+path+' and its properties?'))throw Error('Upload cancelled.')
- await new Promise((resolve,reject)=>{
- const x=new XMLHttpRequest();x.open('PUT',url)
- x.setRequestHeader('X-Metadata',JSON.stringify(meta).replace(/[^\x20-\x7e]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')))
- x.upload.onprogress=e=>{$('progress').hidden=false;$('progress').value=e.loaded/e.total}
- x.onload=()=>x.status===200?resolve():reject(Error('Upload failed ('+x.status+')'))
- x.onerror=()=>reject(Error('Connection failed'));x.send($('file').files[0])
- })
+ const result=await fetch(url,{method:'PUT',mode:'same-origin',redirect:'error',headers:{'X-Uplink-Session':csrf,'X-Metadata':JSON.stringify(meta).replace(/[^\x20-\x7e]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))},body:$('file').files[0]})
+ if(result.status===401)return lock()
+ if(!result.ok)throw Error('Upload failed ('+result.status+')')
+ resetIdle()
  historyKeys=[''];filter=$('query').value=''
  },'Upload')
  $('file').onchange=()=>{$('path').value=$('file').files[0]?.name||''}
@@ -154,5 +172,5 @@ function userForm(name='',r='reader'){
 async function disable(name){
  if(confirm('Remove credentials for '+name+'?'))try{await api('/users',{action:'disable',name});load()}catch(e){message(e.message,true)}
 }
-api('/me').then(([name,r])=>{role=r;admin=r==='admin';$('profile').textContent=name+' · '+r;$('users').hidden=!admin;go('repos')}).catch(e=>message(e.message,true))
+api('/me').then(([name,r])=>{document.documentElement.classList.add('verified');role=r;admin=r==='admin';$('profile').textContent=name+' · '+r;$('users').hidden=!admin;go('repos')}).catch(lock)
 </script></html>
