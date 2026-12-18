@@ -86,7 +86,7 @@ with tempfile.TemporaryDirectory() as tmp:
     os.environ["UPLINK_PRIVATE_ORIGINS"] = site
     u.ROOT = root / "catalog"
     u.init()
-    server = ThreadingHTTPServer(("127.0.0.1", 0), u.Handler)
+    server = u.LimitedServer(("127.0.0.1", 0), u.Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     host = f"127.0.0.1:{server.server_port}"
 
@@ -217,7 +217,7 @@ with tempfile.TemporaryDirectory() as tmp:
             # Start a fresh HTTP listener over the same catalog and storage.
             server.shutdown()
             server.server_close()
-            server = ThreadingHTTPServer(
+            server = u.LimitedServer(
                 ("127.0.0.1", int(host.split(":")[1])), u.Handler
             )
             threading.Thread(target=server.serve_forever, daemon=True).start()

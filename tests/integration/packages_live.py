@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory() as tmp:
     u.MIRROR = Path(tmp) / "mirror"
     os.environ["UPLINK_PASSWORD"] = "temporary"
     u.init()
-    server = u.ThreadingHTTPServer(("127.0.0.1", 0), u.Handler)
+    server = u.LimitedServer(("127.0.0.1", 0), u.Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     host = "127.0.0.1:" + str(server.server_port)
 
