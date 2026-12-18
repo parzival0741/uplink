@@ -17,3 +17,13 @@ Implemented the first four slices for local hosting. Tested pip downloads, DNF q
 ## 0.6 progress
 
 Hosted, remote and virtual modes now support pip and DNF. The first cache release targets anonymous HTTPS upstreams and primary RPM metadata. Next add upstream credential references, bounded cache eviction, indexing metrics and signed snapshot promotion.
+
+## 0.7 progress and next priorities
+
+Groups, repository and artifact-type grants, LDAPS bind configuration, signed OAuth access tokens and an optional hosted OCI registry are in preview. See [engineering decisions and product research](ENGINEERING.md).
+
+1. **Application visibility and monitoring**. Deliver [audit events, download heat maps and integrations](OBSERVABILITY.md). Reconcile users, automation clients, artifacts, response codes and bytes. Export metrics to Prometheus and Grafana, traces through OpenTelemetry and redacted security events to a SIEM.
+2. **Docker, Helm and OCI**. Test Docker CLI and BuildKit through TLS. Add scoped registry tokens, isolated registry scaling, upstream caching and virtual namespaces. Verify offline pulls by digest. Follow with signatures, SBOMs, scanning, retention and garbage collection.
+3. **Identity**. Add an effective-access simulator, path filters, directory test and sync, OIDC discovery with key rotation, MFA gateway guidance and short-lived workload credentials.
+4. **Reliability**. Bound concurrency, introduce database pooling and migrations, exercise restore and failure injection, benchmark large transfers and migrate console modules to TypeScript.
+5. **Wiki backlog triggered**. The documentation now exceeds ten Markdown pages including the README. Publish a searchable wiki index with rendered Mermaid diagrams, version links and an automated freshness check. Keep reviewed Markdown in Git as the source of truth.

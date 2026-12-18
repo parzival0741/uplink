@@ -5,8 +5,17 @@ import hashlib
 import hmac
 import secrets
 import time
+import re
+
+KINDS = ("generic", "pypi", "rpm", "oci")
 
 SCHEMA = """
+create table if not exists teams(team text primary key,revision integer default 0);
+create table if not exists members(team text,subject text,primary key(team,subject));
+create index if not exists memberships on members(subject,team);
+create table if not exists team_grants(repo text,team text,level text,primary key(repo,team));
+create table if not exists type_rules(kind text primary key,restricted integer default 0,revision integer default 0);
+insert into type_rules(kind) values ('generic'),('pypi'),('rpm'),('oci') on conflict do nothing;
 create table if not exists formats(repo text primary key,kind text not null,restricted integer default 0,revision bigint default 0);
 create table if not exists grants(repo text,subject text,level text,primary key(repo,subject));
 create index if not exists by_subject on grants(subject,repo);
@@ -24,38 +33,107 @@ class Conflict(Exception):
     pass
 
 
+def teams(db):
+    result = {}
+    for team, revision, subject in db.execute(
+        "select teams.team,revision,subject from teams left join members on teams.team=members.team order by teams.team,subject"
+    ):
+        group = result.setdefault(team, dict(name=team, revision=revision, members=[]))
+        if subject is not None:
+            group["members"].append(subject)
+    return list(result.values())
+
+
+def change_team(db, body):
+    name = body["name"]
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}", name):
+        raise ValueError
+    if body["action"] == "create":
+        if not db.execute(
+            "insert into teams(team) values (?) on conflict do nothing", (name,)
+        ).rowcount:
+            raise Conflict
+    elif body["action"] in ("save", "delete"):
+        if not db.execute(
+            "update teams set revision=revision+1 where team=? and revision=?",
+            (name, body["revision"]),
+        ).rowcount:
+            raise Conflict
+    else:
+        raise ValueError
+    db.execute("delete from members where team=?", (name,))
+    if body["action"] == "delete":
+        if db.execute("select 1 from team_grants where team=?", (name,)).fetchone():
+            raise Conflict
+        db.execute("delete from teams where team=?", (name,))
+        return True
+    if not isinstance(body["members"], list):
+        raise ValueError
+    for user in set(body["members"]):
+        if not isinstance(user, str) or not user.strip() or len(user) > 256:
+            raise ValueError
+        db.execute("insert into members values (?,?)", (name, user))
+    return True
+
+
+# A level is 0 (no access), 1 (read) or 2 (publish). Combine grants
+# within a scope by maximum, then require BOTH applicable scopes.
+EFFECTIVE = """
+with rights as (
+ select repo,max(case when level='writer' then 2 else 1 end) as rank_value from (
+  select repo,level from grants where subject=?
+  union all
+  select repo,level from team_grants join members using(team) where subject=?
+ ) as combined group by repo
+), effective as (
+ select f.repo,f.kind,f.restricted,
+ case when f.restricted=0 then 2 else coalesce(r.rank_value,0) end as repo_right,
+ case when t.restricted=0 then 2 else coalesce(k.rank_value,0) end as type_right
+ from formats f join type_rules t on f.kind=t.kind
+ left join rights r on r.repo=f.repo left join rights k on k.repo='@'||f.kind
+)
+"""
+
+
 def check(db, repo, user, role, write=False):
     row = db.execute(
-        """select kind,restricted,level from formats left join grants
-       on grants.repo=formats.repo and subject=? where formats.repo=?""",
-        (user, repo),
+        EFFECTIVE + "select kind,repo_right,type_right from effective where repo=?",
+        (user, user, repo),
     ).fetchone()
     if not row:
         raise LookupError
-    kind, restricted, level = row
-    if role != "admin":
-        if restricted and not level:
-            raise Forbidden
-        if write and (role != "writer" or (restricted and level != "writer")):
-            raise Forbidden
-    return kind
+    if role != "admin" and (
+        min(row[1:]) < (2 if write else 1) or (write and role != "writer")
+    ):
+        raise Forbidden
+    return row[0]
 
 
 def repositories(db, user, role, after, search):
     return db.execute(
-        """select name,enabled,
-        (select count(*) from files where repo=name and copied=0),kind,restricted,
-        case when ?='admin' or (?='writer' and (restricted=0 or level='writer')) then 1 else 0 end,mode
-        from repos join sources on sources.repo=name join formats on formats.repo=name left join grants on grants.repo=name and subject=?
-        where name>? and name like ? and (?='admin' or restricted=0 or level is not null)
-        order by name limit 101""",
-        (role, role, user, after, "%" + search + "%", role),
+        EFFECTIVE
+        + """select name,enabled,
+    (select count(*) from files where repo=name and copied=0),kind,restricted,
+    case when ?='admin' or (?='writer' and repo_right=2 and type_right=2) then 1 else 0 end,mode
+    from repos join sources on sources.repo=name join effective on effective.repo=name
+    where name>? and name like ? and (?='admin' or (repo_right>0 and type_right>0))
+    order by name limit 101""",
+        (user, user, role, role, after, "%" + search + "%", role),
     ).fetchall()
 
 
+def scope(repo):
+    if repo.startswith("@"):
+        if repo[1:] not in KINDS:
+            raise ValueError
+        return "type_rules", "kind", repo[1:]
+    return "formats", "repo", repo
+
+
 def describe(db, repo):
+    table, column, target = scope(repo)
     row = db.execute(
-        "select restricted,revision from formats where repo=?", (repo,)
+        f"select restricted,revision from {table} where {column}=?", (target,)
     ).fetchone()
     if not row:
         raise LookupError
@@ -63,6 +141,11 @@ def describe(db, repo):
     return dict(
         restricted=bool(row[0]),
         revision=row[1],
+        groups=dict(
+            db.execute(
+                "select team,level from team_grants where repo=?", (repo,)
+            ).fetchall()
+        ),
         grants=dict(
             db.execute(
                 "select subject,level from grants where repo=?", (repo,)
@@ -77,9 +160,12 @@ def describe(db, repo):
 
 def change(db, body):
     repo = body["repo"]
+    table, column, target = scope(repo)
+    if repo.startswith("@") and body["action"] != "policy":
+        raise ValueError
     if not db.execute(
-        "update formats set revision=revision+1 where repo=? and revision=?",
-        (repo, body["revision"]),
+        f"update {table} set revision=revision+1 where {column}=? and revision=?",
+        (target, body["revision"]),
     ).rowcount:
         raise Conflict
     if body["action"] == "policy":
@@ -87,8 +173,8 @@ def change(db, body):
         if type(body["restricted"]) != bool or not isinstance(grants, dict):
             raise ValueError
         db.execute(
-            "update formats set restricted=? where repo=?",
-            (int(body["restricted"]), repo),
+            f"update {table} set restricted=? where {column}=?",
+            (int(body["restricted"]), target),
         )
         db.execute("delete from grants where repo=?", (repo,))
         for subject, level in grants.items():
@@ -99,12 +185,32 @@ def change(db, body):
             ):
                 raise ValueError
             db.execute("insert into grants values (?,?,?)", (repo, subject, level))
+        if "groups" in body:
+            if not isinstance(body["groups"], dict):
+                raise ValueError
+            db.execute("delete from team_grants where repo=?", (repo,))
+            for team, level in body["groups"].items():
+                if (
+                    level not in ("reader", "writer")
+                    or not db.execute(
+                        "update teams set revision=revision where team=?", (team,)
+                    ).rowcount
+                ):
+                    raise ValueError
+                db.execute(
+                    "insert into team_grants values (?,?,?)", (repo, team, level)
+                )
         return True
     if body["action"] not in ("rotate", "revoke"):
         raise ValueError
     table = "clients" if body.get("purpose") == "download" else "receivers"
     db.execute(f"delete from {table} where repo=?", (repo,))
     if body["action"] == "rotate":
+        if (
+            db.execute("select kind from formats where repo=?", (repo,)).fetchone()[0]
+            == "oci"
+        ):
+            raise ValueError
         if (
             table == "receivers"
             and not db.execute(

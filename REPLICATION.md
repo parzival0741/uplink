@@ -23,7 +23,7 @@ sequenceDiagram
   end
 ```
 
-1. Create a destination repository of the corresponding type. Restrict user access as needed. Select **Policy → Receive replicas → Issue key**. Place the key in the sender's secret store, mounted as a file. Never paste it into a URL or commit it.
+1. Create a destination repository of the corresponding type. Restrict user access as needed. Select **Policies → Edit policy → Receive replicas → Issue key**. Place the key in the sender's secret store, mounted as a file. Never paste it into a URL or commit it.
 2. At the source select only the desired repositories and click **Enable replication**. The worker copies existing and new artifacts into the configured mirror volume. Check the pending count. This step alone does not contact another server.
 3. Run the sender where it can read the single repository's mirror directory, ideally a read-only volume mount. The sender is also included in the service image. Require an HTTPS destination. For a public CA omit the cafile option.
 

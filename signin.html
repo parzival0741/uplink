@@ -13,6 +13,13 @@
     <form id="login" method="post" action="/session">
       <div id="local">
         <label
+          >Sign-in method<select id="method">
+            <option value="local">Local account</option>
+            <option value="ldap">LDAP directory</option>
+            <option value="oauth">OAuth gateway</option>
+          </select></label
+        >
+        <label
           >Username<input
             id="user"
             required

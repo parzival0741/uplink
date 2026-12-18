@@ -1,23 +1,25 @@
 # Uplink
 
-Apache-2.0 artifact repository and browser console. **0.6 developer preview** hosts Python packages for pip, RPM repositories for DNF and generic files.
+Apache-2.0 artifact repository and browser console. **0.7 developer preview** hosts Python packages for pip, RPM repositories for DNF, generic files and optional OCI namespaces for Docker images and Helm charts.
 
 [Remote and virtual repositories](REMOTE.md) · [Package setup and policies](OPERATIONS.md) · [Replication](REPLICATION.md) · [Architecture diagrams](ARCHITECTURE.md) · [Work queue](ROADMAP.md)
+
+[Access and identity](ACCESS.md) · [OCI registry](OCI.md) · [Monitoring plan](OBSERVABILITY.md) · [Engineering decisions](ENGINEERING.md) · [Security](SECURITY.md)
 
 ## Console
 
 - Under **Repositories**, create several names at once, search, or select across pages to enable and remove replication.
-- Open a repository to search paths, expand SHA-256 checksums and download artifacts. **Upload artifact** accepts a destination path and string properties such as `{"team":"platform","build":"42"}`. Replacing a path overwrites its properties.
+- Open a repository to search paths, expand SHA-256 checksums and download artifacts. **Upload artifact** accepts a destination path and key/value rows such as team = platform and build = 42. Replacing a path overwrites its properties.
 - Under **Users**, administrators can create accounts, reset passwords, change roles and disable logins. Editing requires a new password. Disabling removes the local credentials. The initial admin password comes from the configured secret. After setup the database holds the replacement password verifier.
-- Readers can list and download from all repositories. Writers can also upload and replace artifacts. Administrators additionally manage users, repositories and replication. Repository policies can narrow these roles. Machine credentials have separate grants.
+- Readers can list and download accessible content. Writers can also upload and replace artifacts. Administrators additionally manage users, repositories and replication. Use **Groups**, **Policies** and **Integrations** to manage membership, repository and format limits, and external sign-in. Machine credentials have separate grants.
 
 ## Kubernetes
 
 | Deployment | Default pods | Responsibility |
 | --- | ---: | --- |
-| web | 2 | Nginx routes console requests and streams requests without buffering artifact bodies |
+| web | 2 | Nginx routes console requests and streams requests without buffering artifact bodies. Optional Distribution sidecar handles OCI |
 | api | 2 | Console assets, catalog, users, properties and replication configuration |
-| transfer | 3 | PUT and GET under /files/ with independent authorization |
+| transfer | 3 | File and package traffic, OCI authorization and tag inventory |
 | worker | 1 | Copies pending blobs and manifests to a separate volume |
 
 The transfer service talks directly to PostgreSQL and the shared filesystem. Known file URLs continue working during an API outage if the gateway, database and storage are available. Browsing and account changes require the API. The single worker uses Recreate to avoid concurrent manifest writers. A worker outage leaves pending copies in the catalog.
@@ -34,9 +36,9 @@ Run from a checkout with Docker, Make, kubectl and Helm. Set REGISTRY to a regis
 export REGISTRY=registry.example.org/team
 make push REGISTRY="$REGISTRY"
 make package
-helm upgrade --install uplink ./uplink-0.6.0.tgz \
-  --set-string image="$REGISTRY/uplink:0.6.0" \
-  --set-string webImage="$REGISTRY/uplink-web:0.6.0" --wait
+helm upgrade --install uplink ./uplink-0.7.0.tgz \
+  --set-string image="$REGISTRY/uplink:0.7.0" \
+  --set-string webImage="$REGISTRY/uplink-web:0.7.0" --wait
 kubectl port-forward service/uplink-web 8080:8080
 ```
 
@@ -45,7 +47,7 @@ For loopback-only HTTP testing set `--set auth.secureCookie=false` on the initia
 Scale only the transfer tier with the same chart version.
 
 ```bash
-helm upgrade uplink ./uplink-0.6.0.tgz --reuse-values --set replicas.transfer=8 --wait
+helm upgrade uplink ./uplink-0.7.0.tgz --reuse-values --set replicas.transfer=8 --wait
 kubectl get deployments
 ```
 

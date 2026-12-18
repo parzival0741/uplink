@@ -243,3 +243,53 @@ code {
     padding: 9px;
   }
 }
+aside {
+  overflow: auto;
+}
+#adminnav {
+  display: grid;
+  gap: 4px;
+}
+#administration {
+  display: grid;
+  gap: 14px;
+  margin-top: 22px;
+}
+.admincard {
+  background: white;
+  padding: 22px;
+  border: 1px solid #dce4ec;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.admincard h2 {
+  margin: 6px 0;
+  font-size: 20px;
+}
+.admincard button {
+  margin-right: 8px;
+}
+.fieldrow {
+  display: flex;
+  gap: 6px;
+  margin: 8px 0;
+  flex-wrap: wrap;
+}
+.fieldrow input {
+  min-width: 90px;
+  width: 0;
+  flex: 1;
+}
+.fieldrow select,
+.fieldrow button {
+  padding: 8px;
+}
+dialog:has(#grants) {
+  width: min(620px, 96vw);
+}
+@media (max-width: 760px) {
+  #adminnav {
+    display: flex;
+    flex-wrap: wrap;
+  }
+}

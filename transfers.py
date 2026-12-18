@@ -124,6 +124,14 @@ def serve(h, connect, root):
 
     with closing(connect()) as db:
         kind = authorize(db)
+        if kind == "oci" or (
+            receive
+            and db.execute("select kind from formats where repo=?", (repo,)).fetchone()[
+                0
+            ]
+            == "oci"
+        ):
+            raise policies.Forbidden
         mode = sources.config(db, repo)["mode"]
         if (receive or write) and mode != "hosted":
             raise policies.Forbidden

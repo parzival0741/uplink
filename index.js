@@ -1,3 +1,4 @@
+const adminViews = ["policies", "groups", "integrations"];
 document.getElementById("modal").onclose = () => {
   if (!document.getElementById("modal").open)
     document.getElementById("editor").replaceChildren();
@@ -6,7 +7,12 @@ const $ = (id) => document.getElementById(id),
   selected = new Set();
 let format = "generic",
   writable = false;
-const formats = { generic: "Generic", pypi: "Python · pip", rpm: "RPM · DNF" };
+const formats = {
+  generic: "Generic",
+  oci: "OCI · Docker / Helm",
+  pypi: "Python · pip",
+  rpm: "RPM · DNF",
+};
 let view = "repos",
   repo = "",
   role,
@@ -85,6 +91,9 @@ function go(v, r = repo) {
     message("Open a repository to browse its artifacts.");
     return;
   }
+  $("administration").hidden = true;
+  document.querySelector(".panel").hidden = false;
+  for (const key of adminViews) $(key).className = "";
   repo = r;
   view = v;
   filter = $("query").value = "";
@@ -101,18 +110,21 @@ function go(v, r = repo) {
     : users
       ? "Administration"
       : "Workspace";
-  $("hint").textContent = files
-    ? formats[format] +
-      "   ·   " +
-      location.origin +
-      (format === "pypi"
-        ? "/pypi/" + repo + "/simple/"
-        : format === "rpm"
-          ? "/rpm/" + repo + "/"
-          : "/files/" + repo + "/")
-    : users
-      ? "Manage local accounts. The bootstrap administrator is managed externally."
-      : "Open a repository to browse files or select repositories to manage replication.";
+  $("hint").textContent =
+    files && format === "oci"
+      ? "Docker / Helm · " + location.host + "/" + repo + "/<image-or-chart>"
+      : files
+        ? formats[format] +
+          "   ·   " +
+          location.origin +
+          (format === "pypi"
+            ? "/pypi/" + repo + "/simple/"
+            : format === "rpm"
+              ? "/rpm/" + repo + "/"
+              : "/files/" + repo + "/")
+        : users
+          ? "Manage local accounts. The bootstrap administrator is managed externally."
+          : "Open a repository to browse files or select repositories to manage replication.";
   $("add").hidden = files ? !writable : !admin;
   $("add").textContent = files
     ? "↑ Upload artifact"
@@ -132,6 +144,7 @@ function update() {
     $("all").checked = boxes.length > 0 && boxes.every((b) => b.checked);
 }
 async function load() {
+  if (adminViews.includes(view)) return administration(view);
   const rev = ++version,
     files = view === "artifacts",
     users = view === "users",
@@ -145,7 +158,7 @@ async function load() {
   try {
     const list = await api(
       "/" +
-        view +
+        (files && format === "oci" ? "inventory" : view) +
         "?" +
         new URLSearchParams({ repo, q: filter, after: historyKeys.at(-1) }),
     );
@@ -188,7 +201,11 @@ async function load() {
         cell(name);
         cell(digest);
         cell(...Object.entries(b).map(([k, v]) => el("div", k + " = " + v)));
-        cell(link);
+        cell(
+          format === "oci"
+            ? el("code", location.host + "/" + repo + "/" + name)
+            : link,
+        );
       } else if (users) {
         cell(name);
         cell(el("mark", a));
@@ -201,7 +218,7 @@ async function load() {
         if (bulk) {
           const box = el("input");
           box.type = "checkbox";
-          box.disabled = mode !== "hosted";
+          box.disabled = mode !== "hosted" || kind === "oci";
           box.checked = selected.has(name);
           box.setAttribute("aria-label", name);
           box.onchange = () => {
@@ -212,7 +229,7 @@ async function load() {
         }
         const open = () => {
           format = kind;
-          writable = !!write && mode === "hosted";
+          writable = !!write && mode === "hosted" && kind !== "oci";
           go("artifacts", name);
         };
         cell(el("button", name, "link", open));
@@ -226,10 +243,6 @@ async function load() {
                 ...(mode !== "hosted"
                   ? [el("button", "Settings", "", () => settings(name, kind))]
                   : []),
-                "　",
-                el("button", restricted ? "Restricted" : "Policy", "", () =>
-                  policy(name, mode),
-                ),
               ]
             : []),
         );
@@ -290,37 +303,33 @@ function edit(title, fields, submit, label = "Save") {
   };
   $("modal").showModal();
 }
-async function policy(name, mode) {
+async function policy(name, mode, data, kind) {
   try {
     const state = await api("/policies?repo=" + encodeURIComponent(name));
     const update = (fields) =>
       api("/policies", { repo: name, revision: state.revision, ...fields });
     edit(
-      "Access · " + name,
-      `
-   <label>Repository access<select id=scope><option value=global>Use global roles</option><option value=restricted>Restrict to listed identities</option></select></label>
-   <div id=rules><p>One username or subject per line. Global roles cap access. Admins retain access.</p>
-   <label>Read only<textarea id=readers rows=2></textarea></label>
-   <label>Read and publish<textarea id=writers rows=2></textarea></label></div>
-   <div id=keys><small>Independent credentials · 24 hours</small></div>`,
+      "Access · " + (mode === "type" ? formats[kind] : name),
+      `<label>Access<select id=scope><option value=global>Inherit permissions</option><option value=restricted>Restrict to listed identities</option></select></label>
+       <div id=rules><p>Users and groups must also pass all other restrictions. Admins retain access.</p><div id=grants></div><button type=button id=newGrant>+ Add permission</button></div>
+       <div id=keys hidden><small>Independent credentials · 24 hours</small></div>`,
       async () => {
-        const grants = Object.create(null);
-        for (const [field, level] of [
-          ["readers", "reader"],
-          ["writers", "writer"],
-        ]) {
-          for (const subject of $(field)
-            .value.split("\n")
-            .map((x) => x.trim())
-            .filter(Boolean)) {
-            if (grants[subject]) throw Error("List each identity only once.");
-            grants[subject] = level;
-          }
+        const grants = Object.create(null),
+          groups = Object.create(null);
+        for (const entry of entries) {
+          if (!entry.row.isConnected) continue;
+          const map = entry.who.value === "Group" ? groups : grants,
+            key = entry.value.value.trim();
+          if (!key || map[key]) throw Error("Specify each principal once.");
+          if (map === groups && !teamNames.includes(key))
+            throw Error("Choose an existing group.");
+          map[key] = entry.rights.value;
         }
         await update({
           action: "policy",
           restricted: $("scope").value === "restricted",
           grants,
+          groups,
         });
       },
       "Save policy",
@@ -330,8 +339,20 @@ async function policy(name, mode) {
       $("rules").hidden = $("scope").value === "global";
     };
     $("scope").onchange();
-    for (const [subject, level] of Object.entries(state.grants))
-      $(level + "s").value += subject + "\n";
+    const entries = [],
+      teamNames = data.groups.map((x) => x.name);
+    function grant(subject, type, level) {
+      entries.push(
+        fieldRow($("grants"), data.users, teamNames, subject, type, level),
+      );
+    }
+    for (const [key, level] of Object.entries(state.grants))
+      grant(key, "User", level);
+    for (const [key, level] of Object.entries(state.groups))
+      grant(key, "Group", level);
+    $("newGrant").onclick = () => grant();
+    if (mode === "type" || kind === "oci") return;
+    $("keys").hidden = false;
     for (const [purpose, label, expires] of [
       ["download", "Package downloads", state.clientExpires],
       ["receive", "Receive replicas", state.expires],
@@ -415,7 +436,7 @@ function create(config = null, name = "", kind = "generic") {
     editing ? "Settings · " + name : "Create repositories",
     `
  <label>Names, separated by commas<input id=names required placeholder="releases, snapshots"></label>
- <label>Artifact type<select id=kind><option value=generic>Generic files</option><option value=pypi>Python · pip</option><option value=rpm>RPM · DNF</option></select></label>
+ <label>Artifact type<select id=kind><option value=generic>Generic files</option><option value=pypi>Python · pip</option><option value=rpm>RPM · DNF</option><option value=oci>OCI · Docker / Helm</option></select></label>
  <label>Repository mode<select id=mode><option value=hosted>Hosted · internal uploads</option><option value=remote>Remote · cache on demand</option><option value=virtual>Virtual · combine repositories</option></select></label>
  <div id=remote hidden><label>Upstream HTTPS URL<input type=url id=origin></label>
  <p id=example></p><label><span><input type=checkbox id=offline> Cache only · skip upstream requests</span></label></div>
@@ -491,7 +512,7 @@ function create(config = null, name = "", kind = "generic") {
   }
   $("matchRepo").oninput = candidates;
   function sync() {
-    const generic = $("kind").value === "generic";
+    const generic = ["generic", "oci"].includes($("kind").value);
     if (generic) $("mode").value = "hosted";
     $("mode").disabled = generic || editing;
     const mode = $("mode").value;
@@ -543,19 +564,19 @@ function fileURL(path) {
 function upload() {
   edit(
     "Upload artifact",
-    "<label>File<input type=file required id=file></label><label>Repository path<input id=path required></label><label>Properties (JSON string values)<textarea id=meta rows=4>{}</textarea></label><progress hidden id=progress></progress>",
+    "<label>File<input type=file required id=file></label><label>Repository path<input id=path required></label><small>Properties</small><div id=meta></div><button type=button id=property>+ Add property</button><progress hidden id=progress></progress>",
     async () => {
       const path = $("path").value,
-        meta = JSON.parse($("meta").value);
+        meta = Object.create(null);
       if (path.split("/").some((s) => !s || s === "." || s === ".."))
         throw Error("Enter a valid path.");
-      if (
-        !meta ||
-        Array.isArray(meta) ||
-        typeof meta !== "object" ||
-        Object.values(meta).some((v) => typeof v !== "string")
-      )
-        throw Error("Use a JSON object with string values.");
+      for (const row of $("meta").children) {
+        const [key, value] = row.querySelectorAll("input");
+        const label = key.value.trim();
+        if (!label || label in meta)
+          throw Error("Enter a unique key for each property.");
+        meta[label] = value.value;
+      }
       const url = fileURL(path);
       const existing = await api(
         "/artifacts?" + new URLSearchParams({ repo, q: path }),
@@ -590,6 +611,18 @@ function upload() {
     },
     "Upload",
   );
+  $("property").onclick = () => {
+    const row = el("div", "", "fieldrow"),
+      key = el("input"),
+      value = el("input"),
+      remove = el("button", "×", "danger", () => row.remove());
+    key.placeholder = "Key";
+    value.placeholder = "Value";
+    key.required = true;
+    remove.type = "button";
+    row.append(key, value, remove);
+    $("meta").append(row);
+  };
   $("file").onchange = () => {
     $("path").value = $("file").files[0]?.name || "";
   };
@@ -631,7 +664,7 @@ api("/me")
     role = r;
     admin = r === "admin";
     $("profile").textContent = name + " · " + r;
-    $("users").hidden = !admin;
+    $("adminnav").hidden = !admin;
     go("repos");
   })
   .catch(lock);

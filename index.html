@@ -11,7 +11,12 @@
     <small>Workspace</small>
     <button id="repos">▤　Repositories</button>
     <button id="artifacts">◇　Artifacts</button>
-    <button id="users" hidden>◎　Users</button>
+    <div id="adminnav" hidden>
+      <small>Administration</small> <button id="users">◎　Users</button
+      ><button id="groups">◉　Groups</button>
+      <button id="policies">▦　Policies</button
+      ><button id="integrations">⛓　Integrations</button>
+    </div>
     <div id="profile"></div>
     <button id="logout">Sign out</button>
   </aside>
@@ -39,6 +44,7 @@
       ><button class="danger" id="remove">Remove replication</button>
     </div>
     <p id="status" role="status"></p>
+    <div id="administration" hidden></div>
     <div class="panel">
       <table>
         <thead id="head"></thead>
@@ -56,5 +62,6 @@
       <div id="error" role="alert"></div>
     </dialog>
     <script src="/index.js" defer></script>
+    <script src="/admin.js" defer></script>
   </main>
 </html>

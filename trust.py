@@ -5,17 +5,19 @@ from pathlib import Path
 import jwt
 
 
-def authenticate(header):
+def authenticate(header, config=None):
     if not header.startswith("Bearer "):
         return None
     try:
-        issuer = os.environ["UPLINK_ISSUER"]
-        audience = os.environ["UPLINK_AUDIENCE"]
+        issuer = config["issuer"] if config else os.environ["UPLINK_ISSUER"]
+        audience = config["audience"] if config else os.environ["UPLINK_AUDIENCE"]
         if not issuer.startswith("https://") or not audience:
             return None
         token = jwt.decode_complete(
             header[7:],
-            Path(os.environ["UPLINK_PUBLIC_KEY"]).read_bytes(),
+            config["key"].encode()
+            if config
+            else Path(os.environ["UPLINK_PUBLIC_KEY"]).read_bytes(),
             algorithms=["RS256"],
             audience=audience,
             issuer=issuer,

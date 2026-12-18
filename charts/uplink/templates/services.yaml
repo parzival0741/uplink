@@ -18,6 +18,27 @@ data:
       add_header X-Frame-Options DENY always;
       add_header X-Content-Type-Options nosniff always;
       location = /session { limit_req zone=login burst=10 nodelay; proxy_pass http://{{ $name }}-api:8080; }
+      location = /inventory { proxy_pass http://{{ $name }}-transfer:8080; }
+      location = /registry-check { return 404; }
+      {{- if .Values.oci.enabled }}
+      location /v2/ {
+        set $registry_method $request_method;
+        auth_request /_uplink_registry;
+        proxy_set_header Authorization "";
+        proxy_set_header Cookie "";
+        proxy_set_header Host $http_host;
+        proxy_pass http://127.0.0.1:5000;
+      }
+      location = /_uplink_registry {
+        internal;
+        proxy_method GET;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header X-Registry-Path $request_uri;
+        proxy_set_header X-Registry-Method $registry_method;
+        proxy_pass http://{{ $name }}-transfer:8080/registry-check;
+      }
+      {{- end }}
       location = /ready { return 200 'ready'; }
       location ~ ^/(files|rpm|pypi|receive)/ { proxy_pass http://{{ $name }}-transfer:8080; }
       location / { proxy_pass http://{{ $name }}-api:8080; }
@@ -86,7 +107,36 @@ spec:
           volumeMounts:
             - name: gateway
               mountPath: /etc/nginx/conf.d
+          {{- if $.Values.oci.enabled }}
+        - name: registry
+          image: {{ $.Values.oci.image | quote }}
+          securityContext:
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          resources:
+            {{- toYaml $.Values.resources | nindent 12 }}
+          env:
+            - {name: REGISTRY_HTTP_ADDR, value: "127.0.0.1:5000"}
+            - {name: REGISTRY_HTTP_RELATIVEURLS, value: "true"}
+            - {name: REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY, value: "/store/registry"}
+            - {name: OTEL_TRACES_EXPORTER, value: "none"}
+            - name: REGISTRY_HTTP_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.oci.secret }}
+                  key: secret
+          volumeMounts:
+            - name: registry-data
+              mountPath: /store
+          {{- end }}
       volumes:
+        {{- if $.Values.oci.enabled }}
+        - name: registry-data
+          persistentVolumeClaim:
+            claimName: {{ $.Values.storageClaim }}
+        {{- end }}
         - name: gateway
           configMap:
             name: {{ $name }}-gateway

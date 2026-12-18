@@ -85,7 +85,8 @@ def members(db, repo, h):
     for member in definition["members"]:
         if getattr(h, "package_access", False):
             if db.execute(
-                "select restricted from formats where repo=?", (member,)
+                "select (f.restricted+t.restricted) from formats f join type_rules t on t.kind=f.kind where repo=?",
+                (member,),
             ).fetchone()[0]:
                 raise policies.Forbidden
         else:

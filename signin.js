@@ -11,7 +11,11 @@ window.addEventListener("pageshow", (e) => {
 $("login").onsubmit = async (e) => {
   e.preventDefault();
   const data = local
-    ? { username: $("user").value, password: $("pass").value }
+    ? {
+        provider: $("method").value,
+        username: $("user").value,
+        password: $("pass").value,
+      }
     : {};
   if (!$("change").hidden) {
     data.replacement = $("fresh").value;
@@ -64,3 +68,12 @@ $("login").onsubmit = async (e) => {
     $("submit").disabled = false;
   }
 };
+if (local)
+  $("method").onchange = () => {
+    const external = $("method").value === "oauth";
+    for (const field of ["user", "pass"]) {
+      $(field).disabled = external;
+      $(field).parentElement.hidden = external;
+      $(field).value = "";
+    }
+  };

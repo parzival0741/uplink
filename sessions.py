@@ -1,6 +1,7 @@
 """Credential verification, bootstrap rotation and database-backed console sessions."""
 
 import base64
+import providers
 import hashlib
 import hmac
 import json
@@ -38,6 +39,9 @@ def identify(header, connect):
             return None
     if authorized(header):
         return "admin", "admin"
+    if header.startswith("Bearer "):
+        with closing(connect()) as db:
+            return providers.oauth(db, header)
     if header.startswith("Basic "):
         try:
             name, password = (
@@ -46,6 +50,8 @@ def identify(header, connect):
         except ValueError:
             return None
         with closing(connect()) as db:
+            if name.startswith("ldap/"):
+                return providers.directory(db, name, password)
             row = db.execute(
                 "select role,salt,verifier from accounts where name=?", (name,)
             ).fetchone()
@@ -63,6 +69,11 @@ def account(connect, body, guard=None):
             guard(db)
         db.execute("delete from sessions where name=?", (name,))
         if body["action"] == "disable":
+            db.execute(
+                "update teams set revision=revision+1 where team in (select team from members where subject=?)",
+                (name,),
+            )
+            db.execute("delete from members where subject=?", (name,))
             db.execute("delete from grants where subject=?", (name,))
             db.execute("delete from accounts where name=?", (name,))
             return
@@ -123,7 +134,13 @@ class SessionMixin:
         body = json.loads(self.rfile.read(n))
         if not isinstance(body, dict):
             raise ValueError
-        if LOCAL:
+        provider = body.get("provider", "local")
+        if LOCAL and provider == "oauth":
+            with closing(self.connect()) as db:
+                if db.execute("select 1 from accounts where role='pending'").fetchone():
+                    raise PermissionError
+                user = providers.oauth(db, self.auth)
+        elif LOCAL:
             name, password = body["username"], body["password"]
             if not isinstance(password, str) or not re.fullmatch(
                 "[a-z0-9][a-z0-9._-]{0,63}", name
@@ -157,6 +174,8 @@ class SessionMixin:
                     return self.reply({"changed": True})
                 if "replacement" in body:
                     raise PermissionError
+            if provider == "ldap":
+                name = "ldap/" + name
             user = self.identify(
                 "Basic " + base64.b64encode(f"{name}:{password}".encode()).decode()
             )
@@ -169,7 +188,9 @@ class SessionMixin:
         now = int(time.time())
         with closing(self.connect()) as db, db:
             proof = "jwt"
-            if LOCAL:
+            if LOCAL and provider in ("ldap", "oauth"):
+                proof = provider + ":" + str(providers.get(db, provider)["revision"])
+            elif LOCAL:
                 row = db.execute(
                     "select role,salt,verifier from accounts where name=?", (name,)
                 ).fetchone()
@@ -208,6 +229,17 @@ class SessionMixin:
             return None
         if not LOCAL:
             if proof != "jwt" or self.identify(self.auth) != (name, role):
+                return None
+        elif proof.startswith(("ldap:", "oauth:")):
+            source, _, revision = proof.partition(":")
+            cfg = providers.get(db, source)
+            if (
+                not cfg.get("enabled")
+                or str(cfg["revision"]) != revision
+                or not providers.enrolled(db, name)
+            ):
+                return None
+            if source == "oauth" and providers.oauth(db, self.auth) != (name, role):
                 return None
         elif not db.execute(
             "select 1 from accounts where name=? and role=? and verifier=?",

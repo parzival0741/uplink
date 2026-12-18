@@ -74,3 +74,13 @@ button:disabled {
 [hidden] {
   display: none;
 }
+select {
+  font: inherit;
+  padding: 11px;
+  border: 1px solid #bbcbd7;
+  border-radius: 7px;
+  background: white;
+  color: inherit;
+  width: 100%;
+  margin-top: 6px;
+}

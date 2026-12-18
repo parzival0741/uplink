@@ -35,7 +35,7 @@ Run `dnf --repo=uplink-linux repoquery --available`. RPM header parsing does not
 
 ## Repository policies
 
-Open **Policy** in the repository row. Choose **Restrict to listed identities**, enter local usernames or exact JWT subjects one per line and save. An empty restricted list permits administrators only, apart from independent machine keys. Policy updates use a revision to reject stale edits. Reload after a conflict.
+Open **Policies** and select **Edit policy** for a repository or artifact type. Choose **Restrict to listed identities**, add a permission row per user or group and save. See [access administration](ACCESS.md) for combined permissions. An empty restricted list permits administrators only, apart from independent machine keys. Policy updates use a revision to reject stale edits. Reload after a conflict.
 
 | Global role | Global mode | Restricted mode |
 |---|---|---|

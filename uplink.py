@@ -12,6 +12,7 @@ import tempfile
 import transfers
 import sources, upstream
 import policies
+import providers, registry
 import sessions
 from sessions import (
     LOCAL,
@@ -66,7 +67,8 @@ def init():
         create index if not exists pending on files(repo,copied);
         """
         schema += (
-            policies.SCHEMA
+            providers.SCHEMA
+            + policies.SCHEMA
             + sources.SCHEMA
             + """
         create table if not exists projects(repo text,path text,project text,primary key(repo,path));
@@ -88,7 +90,7 @@ def init():
 
 
 def configure(names, action, guard=None, kind="generic", options=None):
-    if kind not in ("generic", "pypi", "rpm"):
+    if kind not in policies.KINDS:
         raise ValueError
     if not names or any(
         not re.fullmatch("[a-z0-9][a-z0-9._-]{0,99}", n) for n in names
@@ -125,7 +127,13 @@ def configure(names, action, guard=None, kind="generic", options=None):
             if action not in ("enable", "remove"):
                 raise ValueError
             for name in names:
-                if sources.config(db, name)["mode"] != "hosted":
+                if (
+                    sources.config(db, name)["mode"] != "hosted"
+                    or db.execute(
+                        "select kind from formats where repo=?", (name,)
+                    ).fetchone()[0]
+                    == "oci"
+                ):
                     raise ValueError
                 if not db.execute(
                     "update repos set enabled=? where name=?",
@@ -238,6 +246,8 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
             self.dispatch()
         except upstream.Unavailable:
             self.send_error(502)
+        except (ConnectionResetError, BrokenPipeError):
+            return
         except policies.Forbidden:
             self.send_error(403)
         except policies.Conflict:
@@ -251,16 +261,38 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
 
     def dispatch(self):
         path = urlsplit(self.path).path
-        transfer = path.startswith(("/files/", "/rpm/", "/pypi/", "/receive/"))
+        transfer = path in ("/inventory", "/registry-check") or path.startswith(
+            ("/files/", "/rpm/", "/pypi/", "/receive/")
+        )
         if ROLE != "all" and transfer != (ROLE == "transfer"):
             return self.send_error(404)
         if self.command == "GET" and self.path in (
             "/index.js",
+            "/admin.js",
             "/index.css",
             "/signin.js",
             "/signin.css",
         ):
             return self.html(path[1:])
+        if path == "/registry-check":
+            user = identity(self.headers.get("Authorization", ""))
+            if not user:
+                self.send_response(401)
+                self.send_header(
+                    "WWW-Authenticate", 'Basic realm="Uplink"' if LOCAL else "Bearer"
+                )
+                return self.end_headers()
+            with closing(connect()) as db:
+                try:
+                    registry.authorize(
+                        db,
+                        self.headers.get("X-Registry-Method"),
+                        self.headers.get("X-Registry-Path", ""),
+                        *user,
+                    )
+                except (LookupError, ValueError):
+                    raise policies.Forbidden
+            return self.reply(True)
         self.sid = ""
         self.auth = self.headers.get("Authorization", "")
         self.token = self.headers.get("X-Uplink-Session", "")
@@ -285,6 +317,7 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
         if (
             LOCAL
             and transfer
+            and path != "/inventory"
             and self.command in ("GET", "HEAD")
             and not (self.sid or self.token)
         ):
@@ -309,12 +342,30 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
         self.user, self.role = user
         target = path
         if self.role != "admin" and (
-            target in ("/users", "/policies", "/sources")
+            target
+            in (
+                "/users",
+                "/policies",
+                "/sources",
+                "/groups",
+                "/integrations",
+                "/access",
+            )
             or self.command == "POST"
             or (self.command == "PUT" and self.role != "writer")
         ):
             return self.send_error(403)
         try:
+            if target == "/inventory" and self.command == "GET":
+                q = parse_qs(urlsplit(self.path).query)
+                with closing(connect()) as db:
+                    if policies.check(db, q["repo"][0], self.user, self.role) != "oci":
+                        raise LookupError
+                return self.reply(
+                    registry.inventory(
+                        ROOT, q["repo"][0], q.get("q", [""])[0], q.get("after", [""])[0]
+                    )
+                )
             if transfer:
                 return transfers.serve(self, connect, ROOT)
             self.route()
@@ -333,10 +384,26 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
             length < 0 or "Transfer-Encoding" in self.headers
         ):
             return self.send_error(411)
-        if self.command == "POST" and url.path in ("/repos", "/users", "/policies"):
+        if self.command == "POST" and url.path in (
+            "/repos",
+            "/users",
+            "/policies",
+            "/groups",
+            "/integrations",
+        ):
             if length > 65536 or self.headers.get("Content-Type") != "application/json":
                 raise ValueError
             body = json.loads(self.rfile.read(length))
+            if url.path in ("/groups", "/integrations"):
+                with closing(connect()) as db, db:
+                    self.guard(db)
+                    if url.path == "/groups":
+                        result = policies.change_team(db, body)
+                    elif LOCAL:
+                        result = providers.update(db, body)
+                    else:
+                        raise policies.Forbidden
+                return self.reply(result)
             if url.path == "/policies":
                 with closing(connect()) as db, db:
                     self.guard(db)
@@ -357,6 +424,35 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
             return self.reply(True)
         with closing(connect()) as db:
             if self.command == "GET":
+                if url.path == "/access":
+                    return self.reply(
+                        dict(
+                            repositories=db.execute(
+                                "select formats.repo,kind,mode,restricted from formats join sources using(repo) order by formats.repo"
+                            ).fetchall(),
+                            types=db.execute(
+                                "select kind,restricted from type_rules order by kind"
+                            ).fetchall(),
+                            users=[
+                                x[0]
+                                for x in db.execute(
+                                    "select name from accounts order by name"
+                                )
+                            ],
+                            groups=policies.teams(db),
+                        )
+                    )
+                if url.path == "/groups":
+                    return self.reply(policies.teams(db))
+                if url.path == "/integrations":
+                    return self.reply(
+                        dict(
+                            local=LOCAL,
+                            ldap=providers.get(db, "ldap"),
+                            oauth=providers.get(db, "oauth"),
+                            issuer=os.getenv("UPLINK_ISSUER", ""),
+                        )
+                    )
                 if url.path == "/me":
                     return self.reply([self.user, self.role])
                 if url.path == "/users":

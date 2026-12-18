@@ -2,7 +2,6 @@
 
 import base64
 import http.client
-import os
 import sqlite3
 import subprocess
 import sys

@@ -84,3 +84,11 @@ flowchart TD
 ```
 
 sources.py stores the mode, immutable origin identity and ordered membership. indexes.py builds client-facing metadata from hosted content and shared upstream snapshots. upstream.py checks outbound destinations and streams responses into temporary storage. A per-digest lock avoids duplicate downloads across transfer pods. See [configuration and limits](REMOTE.md).
+
+## Diagram index
+
+- The service, transfer and remote-package flows above describe the file and package tiers.
+- [Identity enrollment and authorization](ACCESS.md) covers providers.py, sessions.py, trust.py, policies.py and the admin.js forms.
+- [Registry request sequence](OCI.md) covers registry.py, the internal authorization subrequest and Distribution.
+- [Replication trust](REPLICATION.md) covers downstream permission and integrity checks.
+- [Monitoring pipeline](OBSERVABILITY.md) is the proposed event flow. See [engineering direction](ENGINEERING.md) for the next refactoring steps.

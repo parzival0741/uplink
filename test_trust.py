@@ -79,3 +79,32 @@ class IdentityTests(unittest.TestCase):
                     self.assertIsNone(identity(**change))
                 self.assertIsNone(uplink.identity("Bearer local"))
                 self.assertIsNone(uplink.identity("Basic YWRtaW46cA=="))
+
+            with (
+                patch.dict(os.environ, clear=True),
+                patch.multiple(uplink, ROOT=Path(d), MIRROR=Path(d) / "mirror"),
+            ):
+                uplink.init()
+                db = uplink.connect()
+                self.addCleanup(db.close)
+                with db:
+                    uplink.providers.update(
+                        db,
+                        dict(
+                            name="oauth",
+                            enabled=True,
+                            issuer=claims["iss"],
+                            audience="uplink",
+                            key=pem.read_text(),
+                            revision=0,
+                        ),
+                    )
+                self.assertIsNone(identity())
+                with db:
+                    uplink.policies.change_team(
+                        db, dict(action="create", name="ops", members=["oauth/tester"])
+                    )
+                self.assertEqual(
+                    identity(scope="uplink:admin"), ("oauth/tester", "reader")
+                )
+                self.assertIsNone(identity(aud="wrong"))
