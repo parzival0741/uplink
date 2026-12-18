@@ -1,0 +1,59 @@
+<!doctype html><meta charset=utf-8><meta name="viewport" content="width=device-width">
+<title>Uplink · Repositories</title>
+<style>
+body{background:#f4f7fa;color:#163047;font:16px system-ui;max-width:960px;margin:5vh auto;padding:16px}
+strong{color:#006d61;letter-spacing:3px}input,button{padding:10px;border:1px solid #ccd8df;border-radius:6px;font:inherit}
+button{background:#fff;cursor:pointer}button:hover{background:#def6f1}button:disabled{opacity:.5}
+.primary{background:#006d61;color:white}.primary:hover{background:#07534c}
+table{background:white;width:100%;border-collapse:collapse;margin:16px 0;text-align:left}
+td,th{padding:12px;border-bottom:1px solid #dde5ec;overflow-wrap:anywhere}
+th{background:#e6edf3}form,section{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0;align-items:center}
+input:not([type]){flex:1}span{margin-right:auto}
+</style>
+<strong>↗ UPLINK</strong><h1>Repositories</h1>
+<form id=create><input id=names placeholder="New repository names, separated by commas" required><button class=primary>Create</button></form>
+<form id=search><input id=q placeholder="Filter by name"><button>Search</button></form>
+<section><span id=count></span><button onclick="apply('enable')">Enable replication</button>
+<button onclick="apply('remove')">Remove replication</button></section>
+<table><thead><tr><th><input type=checkbox id=all aria-label="Select page"></th><th>Repository</th><th>Replication</th><th>Pending</th></tr></thead><tbody id=rows></tbody></table>
+<button onclick="load('')">First page</button> <button id=next>Next page →</button>
+<script>
+const $=id=>document.getElementById(id), selected=new Set()
+let cursor='',filter='',revision=0
+function update(){
+ $('count').textContent=selected.size+' selected across pages'
+ $('all').checked=!!$('rows').children.length && !document.querySelector('tbody input:not(:checked)')
+}
+async function load(after){
+ const id=++revision
+ const r=await fetch('/repos?'+new URLSearchParams({after,q:filter}))
+ if(!r.ok)return alert('Unable to load repositories')
+ const list=await r.json()
+ if(id!==revision)return
+ cursor=after
+ $('rows').replaceChildren()
+ for(const [name,on,pending] of list.slice(0,100)){
+  const row=$('rows').insertRow(), box=document.createElement('input')
+  box.type='checkbox';box.checked=selected.has(name)
+  box.onchange=()=>{box.checked?selected.add(name):selected.delete(name);update()}
+  row.insertCell().append(box)
+  for(const value of [name,on?'Enabled':'Off',on?pending:'—'])row.insertCell().textContent=value
+ }
+ $('next').disabled=list.length<=100
+ $('next').onclick=()=>load(list[99][0])
+ update()
+}
+$('all').onchange=()=>{const checked=$('all').checked;document.querySelectorAll('tbody input').forEach(b=>{b.checked=checked;b.onchange()})}
+async function apply(action,names=[...selected]){
+ if(!names.length)return alert('Select repositories first')
+ if(action!=='create'&&!confirm(action+' replication for '+names.length+' repositories?\n'+names.join(', ')))return
+ const r=await fetch('/repos',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,names})})
+ if(!r.ok)return alert('Change failed. Check repository names and request size.')
+ selected.clear()
+ if(action==='create')$('names').value=''
+ load(cursor)
+}
+$('create').onsubmit=e=>{e.preventDefault();apply('create',$('names').value.split(',').map(n=>n.trim()))}
+$('search').onsubmit=e=>{e.preventDefault();filter=$('q').value;selected.clear();load('')}
+load('')
+</script>
