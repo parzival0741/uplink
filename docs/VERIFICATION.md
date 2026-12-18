@@ -2,6 +2,23 @@
 
 The test used a single k0s node in a VM with four vCPUs and about 5.8 GiB of memory. The live test and recovery deployments use separate namespaces, databases and data volumes. Both use the filesystem package provider. The original local console is a separate deployment.
 
+## Two-hour run completed
+
+![Measured request rate, latency, memory and node CPU](load-test.svg)
+
+On 18 December 2026 from 05:13:34 to 07:13:34 UTC, the client completed **56,124 HTTPS requests in 7,200.09 seconds** across 120 intervals. All expected statuses, repository lists and byte comparisons matched. There were 38,164 checked file reads, 2,245 uploads, 8,980 expected access denials and 6,735 successful policy, metadata and package index requests. These totals exclude fixture seeding. The average was 7.79 requests/s. The median of the interval p95 latencies was 127.5 ms, with individual p95s from 101 to 191 ms. No application 5xx responses or telemetry queue drops were recorded.
+
+| Requests per batch | Two replicas, requests/s | Three replicas, requests/s | Median interval p95, two replicas | Median interval p95, three replicas |
+|---|---:|---:|---:|---:|
+| 1 | 3.12 | 3.12 | 121.5 ms | 119.5 ms |
+| 2 | 6.25 | 6.25 | 127 ms | 122.5 ms |
+| 3 | 9.37 | 9.37 | 133.5 ms | 131.5 ms |
+| 4 | 12.50 | 12.49 | 136.5 ms | 140 ms |
+
+The table excludes the interval crossing the scale event and the short final interval. The third transfer pod became ready at 06:13:35 UTC. The client set the traffic ceiling. The third replica gave no clear advantage at these rates. The lab also handled backup jobs, client checks and console updates during the run. This was a live service exercise, not a controlled saturation benchmark.
+
+**Keep the current memory limits for this workload.** The highest internal working set was 36.4 MiB for the worker, 35.4 MiB for transfers and 27.2 MiB for the API, each with a 512 MiB limit. Independent Kubernetes samples began about 11 minutes in, so the graph misses earlier peaks. Across 217 node samples, available memory stayed above 3.55 GiB. Node CPU averaged 0.97 cores and peaked at 1.54 of four. Repeat with concurrent large uploads, large indexes and a separate load generator before sizing production. A second physical node and node failure were not tested.
+
 ## Online backup and full recovery
 
 While readers and a publisher were active, an administrator used Chromium to set the backup folder to production, schedule an hourly run and keep two copies. Two manual runs and the scheduled run produced two retained archives and one expired entry. The service stayed available during capture.
