@@ -1,0 +1,117 @@
+"""Run from project root with a fresh disposable PostgreSQL database."""
+
+import os, subprocess, sys, time, tempfile, http.client, base64, json
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+script = str(Path("uplink.py").resolve())
+if not os.getenv("DATABASE_URL"):
+    raise RuntimeError("Set DATABASE_URL to a disposable test database")
+servers = []
+tmp = tempfile.TemporaryDirectory()
+
+
+def start(role, port):
+    p = subprocess.Popen(
+        [sys.executable, script],
+        cwd=tmp.name,
+        env=dict(
+            {
+                k: v
+                for k, v in os.environ.items()
+                if k
+                not in ("PASSWORD_FILE", "TOKEN_FILE", "UPLINK_TOKEN", "UPLINK_MIRROR")
+            },
+            UPLINK_ROLE=role,
+            PORT=str(port),
+            UPLINK_PASSWORD="testpassword",
+        ),
+    )
+    servers.append(p)
+    return p
+
+
+def request(
+    port, path, method="GET", body=None, auth="admin:testpassword", expected=200
+):
+    c = http.client.HTTPConnection("127.0.0.1", port)
+    c.request(
+        method,
+        path,
+        body,
+        {
+            "Authorization": "Basic " + base64.b64encode(auth.encode()).decode(),
+            "Content-Type": "application/json",
+        },
+    )
+    r = c.getresponse()
+    assert r.status == expected, (path, r.status)
+    return r.read()
+
+
+try:
+    api = start("api", 18080)
+    start("transfer", 18081)
+    start("transfer", 18082)
+    start("worker", 18083)
+    start("all", 18084)
+    time.sleep(1)
+    request(18080, "/repos", "POST", '{"action":"create","names":["west","east"]}')
+    request(18080, "/repos", "POST", '{"action":"enable","names":["west","east"]}')
+    request(
+        18080,
+        "/users",
+        "POST",
+        '{"action":"save","name":"qa","password":"testing-test","role":"reader"}',
+    )
+    api.terminate()
+    api.wait()
+    for name in ["west", "east"]:
+        path = "/files/" + name + "/hello"
+        request(18081, path, "PUT", b"abc")
+        assert request(18082, path, auth="qa:testing-test") == b"abc"
+        request(18082, path, "PUT", b"bad", auth="qa:testing-test", expected=403)
+    time.sleep(3)
+    assert len(list(Path(tmp.name).glob("data/mirror/*/*.json"))) == 2
+    print("transfer OK")
+    with sync_playwright() as pw:
+        b = pw.chromium.launch()
+        page = b.new_page(
+            http_credentials={"username": "admin", "password": "testpassword"}
+        )
+        page.set_default_timeout(4500)
+        page.on("pageerror", lambda e: print(e))
+        page.goto("http://127.0.0.1:18084/")
+
+        def click(label):
+            page.get_by_role("button", name=label, exact=True).click()
+
+        click("+ Create repositories")
+        page.fill("#names", "demo")
+        click("Create")
+        click("demo")
+        click("↑ Upload artifact")
+        page.set_input_files(
+            "#file",
+            {"name": "alpha.txt", "mimeType": "text/plain", "buffer": b"file test"},
+        )
+        page.fill("#meta", '{"release":"v1"}')
+        click("Upload")
+        page.get_by_text("release = v1").wait_for()
+        with page.expect_download() as d:
+            page.get_by_text("Download", exact=True).click()
+        assert d.value.path().read_bytes() == b"file test"
+        page.click("#users")
+        click("+ New user")
+        page.fill("#username", "demo-user")
+        page.fill("#password", "sample-strong-test")
+        click("Save")
+        page.get_by_text("demo-user").wait_for()
+        page.on("dialog", lambda d: d.accept())
+        page.locator("tr", has_text="demo-user").get_by_text("Disable").click()
+        page.get_by_text("demo-user").wait_for(state="hidden")
+        print("browser OK")
+finally:
+    for p in servers:
+        p.terminate()
+        p.wait()

@@ -1,0 +1,133 @@
+{{- $name := .Release.Name | trunc 48 | trimSuffix "-" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-gateway
+data:
+  default.conf: |
+    server {
+      listen 8080;
+      client_max_body_size 0;
+      proxy_request_buffering off;
+      proxy_buffering off;
+      proxy_http_version 1.1;
+      proxy_read_timeout 600s;
+      proxy_send_timeout 600s;
+      add_header X-Frame-Options DENY always;
+      add_header X-Content-Type-Options nosniff always;
+      location = / { root /usr/share/nginx/html; try_files /index.html =404; }
+      location = /ready { return 200 'ready'; }
+      location /files/ { proxy_pass http://{{ $name }}-transfer:8080; }
+      location / { proxy_pass http://{{ $name }}-api:8080; }
+    }
+{{- range $role := list "web" "api" "transfer" "worker" }}
+{{- $id := printf "%s-%s" $name $role }}
+{{- if ne $role "worker" }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $id }}
+spec:
+  selector:
+    app: {{ $id }}
+  ports:
+    - port: 8080
+      targetPort: 8080
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $id }}
+spec:
+  {{- if eq $role "worker" }}
+  replicas: 1
+  strategy:
+    type: Recreate
+  {{- else }}
+  replicas: {{ index $.Values.replicas $role }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app: {{ $id }}
+  template:
+    metadata:
+      labels:
+        app: {{ $id }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: {{ $role }}
+          image: {{ ternary $.Values.webImage $.Values.image (eq $role "web") | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            {{- toYaml $.Values.resources | nindent 12 }}
+          {{- if ne $role "worker" }}
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8080
+            timeoutSeconds: 5
+          {{- end }}
+          {{- if eq $role "web" }}
+          volumeMounts:
+            - name: gateway
+              mountPath: /etc/nginx/conf.d
+      volumes:
+        - name: gateway
+          configMap:
+            name: {{ $name }}-gateway
+          {{- else }}
+          env:
+            - name: UPLINK_ROLE
+              value: {{ $role }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.existingSecret }}
+                  key: DATABASE_URL
+            {{- if ne $role "worker" }}
+            {{- range $key := list "UPLINK_PASSWORD" "UPLINK_TOKEN" }}
+            - name: {{ $key }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.existingSecret }}
+                  key: {{ $key }}
+                  optional: {{ eq $key "UPLINK_TOKEN" }}
+            {{- end }}
+            {{- else }}
+            - name: UPLINK_MIRROR
+              value: /mirror
+            {{- end }}
+          {{- if ne $role "api" }}
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+              readOnly: {{ eq $role "worker" }}
+            {{- if eq $role "worker" }}
+            - name: mirror
+              mountPath: /mirror
+            {{- end }}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ $.Values.storageClaim }}
+        {{- if eq $role "worker" }}
+        - name: mirror
+          persistentVolumeClaim:
+            claimName: {{ $.Values.mirrorClaim }}
+        {{- end }}
+          {{- end }}
+          {{- end }}
+{{- end }}

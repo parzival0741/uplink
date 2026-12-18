@@ -1,0 +1,15 @@
+image: uplink:0.2.0
+webImage: uplink-web:0.2.0
+existingSecret: uplink-config
+storageClaim: uplink-data
+mirrorClaim: uplink-mirror
+replicas:
+  web: 2
+  api: 2
+  transfer: 3
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 512Mi

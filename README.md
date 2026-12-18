@@ -1,7 +1,55 @@
 # Uplink
 
-An Apache-2.0 artifact repository with selective replication. **Single-node developer preview** for local evaluation with Python 3.11+ and no third-party dependencies.
+Apache-2.0 artifact repository and browser console. **0.2 developer preview** supports generic files. Native registry clients remain on the roadmap.
 
+## Console
+
+- Under **Repositories**, create several names at once, search, or select across pages to enable and remove replication.
+- Open a repository to search paths, expand SHA-256 checksums and download artifacts. **Upload artifact** accepts a destination path and string properties such as `{"team":"platform","build":"42"}`. Replacing a path overwrites its properties.
+- Under **Users**, administrators can create accounts, reset passwords, change roles and disable logins. Editing requires a new password. Disabling removes the local credentials. The bootstrap admin is managed through secrets. Use separate browser profiles for testing different Basic credentials.
+- Readers can list and download from all repositories. Writers can also upload and replace artifacts. Administrators additionally manage users, repositories and replication. These roles apply globally.
+
+## Kubernetes
+
+| Deployment | Default pods | Responsibility |
+| --- | ---: | --- |
+| web | 2 | Nginx serves the console and streams requests without buffering artifact bodies |
+| api | 2 | Catalog, users, properties and replication configuration |
+| transfer | 3 | PUT and GET under /files/ with independent authorization |
+| worker | 1 | Copies pending blobs and manifests to a separate volume |
+
+The transfer service talks directly to PostgreSQL and the shared filesystem. Known file URLs continue working during an API outage if the gateway, database and storage are available. Browsing and account changes require the API. The single worker uses Recreate to avoid concurrent manifest writers. A worker outage leaves pending copies in the catalog.
+
+### Prerequisites
+
+Use a dedicated PostgreSQL database with schema creation rights, an existing ReadWriteMany PVC named `uplink-data` supporting POSIX hard links, and a separate writable `uplink-mirror` PVC. Ensure UID/GID 10001 has write access. Provide a Secret named `uplink-config` in the release namespace with keys `DATABASE_URL` (PostgreSQL connection URI), `UPLINK_PASSWORD` and optionally `UPLINK_TOKEN`. Restart affected pods to pick up Secret changes. Chart values allow overriding resource names. The chart does not provision storage, PostgreSQL, credentials or ingress.
+
+### Build and install
+
+Run from a checkout with Docker, Make, kubectl and Helm. Set REGISTRY to a registry namespace you control and can pull from in the cluster. The images must be built and pushed first.
+
+```bash
+export REGISTRY=registry.example.org/team
+make push REGISTRY="$REGISTRY"
+make package
+helm upgrade --install uplink ./uplink-0.2.0.tgz \
+  --set-string image="$REGISTRY/uplink:0.2.0" \
+  --set-string webImage="$REGISTRY/uplink-web:0.2.0" --wait
+kubectl port-forward service/uplink-web 8080:8080
+```
+
+Visit http://127.0.0.1:8080 and authenticate as admin. Keep access private. Configure TLS, access controls, rate limits and upload limits before network exposure. This preview uses Python's development HTTP server, unbounded request threads and direct database connections. Benchmark database connections, shared volume throughput and gateway capacity before scaling.
+
+Scale only the transfer tier with the same chart version.
+
+```bash
+helm upgrade uplink ./uplink-0.2.0.tgz --reuse-values --set replicas.transfer=8 --wait
+kubectl get deployments
+```
+
+## Local evaluation
+
+Python 3.11+ runs all roles together with SQLite by default. This is a separate catalog from the Kubernetes database. No migration is performed.
 ## Start
 
 ```bash
@@ -40,7 +88,11 @@ PUT needs Content-Length. Replacing a path replaces its string metadata too. GET
 
 ## Roadmap
 
-1. Benchmark concurrent uploads, downloads and replication lag with thousands of repositories. Add object storage, PostgreSQL, resumable uploads and independent retry queues.
+1. Benchmark concurrent uploads, downloads and replication lag with thousands of repositories. Add object storage, connection pooling, resumable uploads and independent retry queues.
 2. Implement native registry APIs with real client publish and install tests for OCI/Docker, Helm, Maven/Gradle, npm, PyPI, NuGet, Go, Cargo, RubyGems, Composer, Debian and RPM. Today these files can be stored as generic bytes only.
 3. Add OIDC, LDAP, scoped service accounts, audit events, direct secret-manager integrations and indexed property search.
 4. Add multiple remote targets, path filters, schedules, pause/resume and per-target diagnostics.
+
+## Integration tests
+
+Use a fresh disposable PostgreSQL database only. The test writes example users, repositories and file records. Install psycopg[binary] and playwright into a virtual environment, then run `playwright install chromium`. With DATABASE_URL pointing at that empty database, run `python tests/integration.py` on an isolated test host. Ports 18080–18082 and 18084 must be free. The test stops the management API during transfers and exercises the console in all-in-one mode. It does not deploy Kubernetes.
