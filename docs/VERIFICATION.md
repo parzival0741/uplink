@@ -38,13 +38,27 @@ The isolated deployment trusted a self-signed lab CA and a server certificate wi
 | pip | Downloaded packaging 25.0 on both deployments |
 | DNF | Loaded metadata and resolved liburing 2.9-2.fc43 on both |
 | Maven and Java 21 | Resolved the example release with dependency:get and ran the JAR, which printed Uplink Maven OK |
-| Podman | Pushed a test image, pulled through the virtual repository and compared manifest digests after recovery. A scanner push returned 403 |
+| Podman | Pushed a test image, pulled through the virtual repository and compared manifest digests after recovery. The read-only scanner was correctly denied a push (403). No denied tag was created |
 | Helm | Published an OCI chart and compared the virtual pulls with the original archive before and after recovery |
 | APT | On a disposable Ubuntu 24.04 client, disabled other sources, updated from Uplink and installed Cheese 44.1-1build4. Verified the installed version and source. Compared a restored package with the original |
 | pip and DNF offline | In a separate local integration test, warmed remote caches, stopped upstreams and exercised virtual repositories and member permissions |
 | S3 and Azure Blob | Separate HTTPS emulator tests with Moto and Azurite round-tripped 10 MiB and rejected corrupt content. Real cloud credentials, cluster failover and cloud restore remain untested |
 
-The signed APT snapshot served 198 packages for this installation. It is not a complete Ubuntu update mirror. The disposable client was powered off after testing. No host update sources were changed. The OCI test used Podman. Docker Engine was not independently exercised. Both OCI members were hosted repositories. See [operations](OPERATIONS.md) for repository layouts.
+The signed APT snapshot served 198 packages for this installation. It is not a complete Ubuntu update mirror. The disposable client was powered off after testing. No host update sources were changed. The OCI test used Podman. Both OCI members were hosted repositories. See [operations](OPERATIONS.md) for repository layouts.
+
+## Docker and containerd follow-up
+
+On 18 December 2026, a separate TLS compatibility check used the original pilot registry. Docker imported a Linux amd64 BusyBox image with an entrypoint that prints `uplink-runtime-ok`. Each client published to **prod-docker-external/runtime** with builder credentials, pulled through **prod-docker/runtime** as scanner and executed the image. Docker removed its local tag before pulling and also successfully pulled the earlier Podman image.
+
+| Client | Published tag | Builder manifest PUT | Scanner pull and execution | Scanner manifest PUT |
+|---|---|---|---|---|
+| Docker Engine 29.1.3 | docker10 | 201 Created | Passed | 403 Forbidden, expected |
+| Ubuntu containerd 2.2.1 | ubuntu10 | 201 Created | Passed | 403 Forbidden, expected |
+| k0s containerd 2.3.8 | k0s10 | 201 Created | Passed | 403 Forbidden, expected |
+
+The gateway logs confirmed the principal and response for all six manifest writes. Only the three authorized tags were present. All three referenced the same manifest, `sha256:6f4f0f42748eca2d2f26d3e4f0adab89c13a9f787a927172098731710040ae05`. The 403 responses represent successful enforcement of the scanner's read-only policy. No authorized push failed.
+
+The containerd checks used `ctr images pull` and `ctr images push` with the local resolver, a trusted lab CA and temporary per-host authentication configuration, followed by `ctr run` in an isolated runtime namespace. This covers direct runtime usage. Kubernetes kubelet pulls using imagePullSecrets, multi-platform manifests and recovery of the new tags were outside this follow-up.
 
 ## Repeat the workload
 
