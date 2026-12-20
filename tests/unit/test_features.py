@@ -10,6 +10,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 from uplink import (
+    activity,
+    indexes,
+    upstream,
     assignments,
     backup,
     blobs,
@@ -186,10 +189,44 @@ class FeatureTests(unittest.TestCase):
             policies.Conflict, backup.update, self.db, dict(action="run", revision=1)
         )
 
+    def test_remote_diagnostics(self):
+        def fail():
+            raise upstream.Unavailable("Upstream HTTP 404")
+
+        activity.begin()
+        with self.assertRaises(upstream.Unavailable):
+            indexes.snapshot(self.root, "cold", "rpm", {"offline": True}, fail)
+        self.assertIn("Cache only", activity.finish())
+        activity.begin()
+        with self.assertRaises(upstream.Unavailable):
+            indexes.snapshot(self.root, "cold", "rpm", {"offline": False}, fail)
+        details = activity.finish()
+        self.assertIn("HTTP 404", details)
+        self.assertIsNone(activity.finish())
+        activity.migrate(self.db)
+        self.db.execute(
+            "insert into observations values(?,?,?,?,?,?,?,?,?)",
+            (
+                int(time.time()),
+                "test",
+                "dnf",
+                "GET",
+                "/rpm/virtual/repodata/repomd.xml",
+                200,
+                50,
+                80,
+                details,
+            ),
+        )
+        query = {"repo": ["cold"], "filter": ["errors"], "q": ["HTTP 404"]}
+        self.assertEqual(len(activity.logs(self.db, query)["rows"]), 1)
+        query["q"] = ["%"]
+        self.assertEqual(activity.logs(self.db, query)["rows"], [])
+
     def test_metrics(self):
         for code in (200, 403, 502):
             self.db.execute(
-                "insert into observations values(?,?,?,?,?,?,?,?)",
+                "insert into observations values(?,?,?,?,?,?,?,?,null)",
                 (
                     int(time.time()),
                     "sam",

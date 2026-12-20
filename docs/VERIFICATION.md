@@ -77,3 +77,18 @@ UPLINK_TEST_PORT=19444 python tests/integration/soak.py --verify --seconds 0
 The [bounded client](../tests/integration/soak.py) opens a verified TLS connection for every operation. Each cycle mixes file downloads, uploads, package index requests, metadata reads and access assertions. The client checks bytes on file reads, the exact scanner repository list, anonymous rejection, denied reads, denied writes and denied registry access. Expected 401 and 403 responses count as successful checks. This is defensive regression testing, without an independent penetration assessment or certification. See [endpoint coverage](TESTING.md).
 
 The workload schedules batches at least 320 ms apart, cycling from one to four concurrent requests in ten-minute steps. Scale the transfer deployment from two to three replicas at one hour. Compare windows with matching concurrency. This experiment measures response under a fixed pacing limit. To evaluate additional nodes, use truly shared volumes and repeat with an external client, controlled placement and failover tests.
+
+## Remote logging and Fedora 44 on 0.9.1
+
+On 20 December 2026 an isolated k0s release ran the administrator Logs view against PostgreSQL and a real HTTPS Fedora upstream. A second standalone test used a disposable SQLite catalog. The tests kept the original user repository unchanged.
+
+| Case | Observed result |
+|---|---|
+| Cache only, empty repository | HTTP 502 with an explanation that no local index exists and upstream requests are disabled |
+| Homepage used as a repository root | The standalone test reported HTTP 404 from the upstream repodata/repomd.xml request |
+| Mirror timeout on k0s | Metadata succeeded. Two subsequent file requests returned 502 and recorded the upstream timeout |
+| [Fedora 44 Everything x86_64](https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/) | The browser metadata check built an index of 75,858 package entries in 21.645 seconds. The upstream XML expands to 185,300,395 bytes |
+| First package request | 200 in 2,325 ms. Logs recorded a metadata hit, package miss and successful storage |
+| Repeat request | 200 in 90 ms. Logs recorded a local cache hit |
+
+Both downloads of liburing-2.13-2.fc44.x86_64.rpm contained 45,644 bytes. The catalog, stored file and both responses matched the upstream SHA-256 digest `02a61fe09711808b2a709cb744ab69f73bf34ea359e27ffde1b01d0173faebb3`. Timings are individual observations. The separate pip and DNF regression verified offline fallback, member permissions and the Logs workflow. Reader, writer, anonymous and exporter requests were denied access to the log view.

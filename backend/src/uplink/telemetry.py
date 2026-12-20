@@ -1,5 +1,6 @@
 """Batch completed HTTP observations. Telemetry loss must not stop transfers."""
 
+from uplink import activity
 import os
 import queue
 import threading
@@ -21,6 +22,7 @@ lost = 0
 def observe(h, started):
     global lost
     try:
+        decisions = activity.finish()
         path = urlsplit(h.path).path
         if path in ("/ready", "/metrics"):
             return
@@ -59,6 +61,7 @@ def observe(h, started):
                 getattr(h, "status", 500),
                 int((time.monotonic() - started) * 1000),
                 getattr(h, "sent_bytes", 0),
+                decisions,
             )
         )
     except (ValueError, queue.Full, AttributeError):
@@ -117,7 +120,7 @@ def flush(connect, role):
                 if batch:
                     mark = "%s" if hasattr(db, "pgconn") else "?"
                     db.cursor().executemany(
-                        "insert into observations values(" + ",".join([mark] * 8) + ")",
+                        "insert into observations values(" + ",".join([mark] * 9) + ")",
                         batch,
                     )
                 if now - last >= 15:

@@ -4,7 +4,7 @@ Apache-2.0 artifact repository and browser console. **0.9 developer preview** se
 
 [Quick start](docs/QUICKSTART.md) · [Documentation](docs/README.md) · [Helm installation](docs/HELM.md) · [Security checks](docs/TESTING.md) · [Backup and restore](docs/BACKUPS.md) · [Roadmap](docs/ROADMAP.md)
 
-[Monitoring](docs/OBSERVABILITY.md) · [Storage and scaling](docs/STORAGE.md) · [Verification report](docs/VERIFICATION.md)
+[Monitoring and logs](docs/OBSERVABILITY.md) · [Storage and scaling](docs/STORAGE.md) · [Verification report](docs/VERIFICATION.md)
 
 ## Repository layout
 

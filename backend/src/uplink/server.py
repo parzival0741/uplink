@@ -28,6 +28,7 @@ from uplink import (
     sessions,
     sources,
     telemetry,
+    activity,
     transfers,
     upstream,
 )
@@ -92,6 +93,7 @@ def init():
         )
         for statement in schema.strip().rstrip(";").split(";"):
             db.execute(statement)
+        activity.migrate(db)
         if (
             LOCAL
             and admin_secret()
@@ -268,6 +270,7 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
 
     def handle_request(self):
         started = time.monotonic()
+        activity.begin()
         try:
             self.process_http()
         finally:
@@ -545,6 +548,8 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
                 if url.path == "/backups":
                     return self.reply(backup.state(db))
                 if url.path == "/metrics":
+                    if query.get("view") == ["logs"]:
+                        return self.reply(activity.logs(db, query))
                     return self.reply(
                         telemetry.dashboard(db, int(query.get("hours", ["1"])[0]))
                     )

@@ -22,7 +22,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from playwright.sync_api import sync_playwright
 
 os.environ.update(UPLINK_SECURE_COOKIE="false", UPLINK_PASSWORD="temporary")
-from uplink import indexes
+from uplink import indexes, telemetry
 from uplink import server as u
 
 
@@ -86,6 +86,7 @@ with tempfile.TemporaryDirectory() as tmp:
     os.environ["UPLINK_PRIVATE_ORIGINS"] = site
     u.ROOT = root / "catalog"
     u.init()
+    telemetry.start(u.connect, "all")
     server = u.LimitedServer(("127.0.0.1", 0), u.Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     host = f"127.0.0.1:{server.server_port}"
@@ -149,6 +150,14 @@ with tempfile.TemporaryDirectory() as tmp:
         page.wait_for_load_state("networkidle")
         if os.getenv("UPLINK_TEST_CAPTURE"):
             page.screenshot(path=os.environ["UPLINK_TEST_CAPTURE"], full_page=True)
+        page.click("#metrics")
+        page.get_by_role("button", name="Logs", exact=True).click()
+        page.get_by_label("Repository", exact=True).select_option("rpm-remote")
+        page.get_by_text("Check RPM metadata", exact=True).click()
+        page.locator(".decision", has_text="Metadata downloaded").first.wait_for(
+            timeout=12000
+        )
+        page.get_by_text("Overview", exact=True).click()
         browser.close()
     req("/files/rpm-hosted/" + internal.name, internal.read_bytes())
     req("/files/pypi-hosted/" + private.name, private.read_bytes())
@@ -298,5 +307,16 @@ with tempfile.TemporaryDirectory() as tmp:
         },
     )
     assert c.getresponse().status == 403
+    import time
+
+    for _ in range(12):
+        rows = json.loads(req("/metrics?view=logs&filter=cache&repo=rpm-remote"))[
+            "rows"
+        ]
+        events = {e[1] for row in rows for e in row[8]}
+        if {"miss", "stored", "hit", "fallback"} <= events:
+            break
+        time.sleep(0.5)
+    assert {"miss", "stored", "hit", "fallback"} <= events, events
     server.shutdown()
     print("PASS virtual clients, cold caches, member access")

@@ -9,7 +9,7 @@ import tempfile
 from contextlib import closing
 from urllib.parse import unquote, urlsplit
 
-from uplink import blobs, indexes, packages, policies, sources, upstream
+from uplink import activity, blobs, indexes, packages, policies, sources, upstream
 
 
 def store(
@@ -197,7 +197,15 @@ def serve(h, connect, root):
             raise LookupError
         owner = repo
         if mode != "hosted":
-            owner, digest, url = indexes.locate(db, root, items, kind, name)
+            try:
+                owner, digest, url = indexes.locate(db, root, items, kind, name)
+            except LookupError:
+                activity.note(
+                    repo,
+                    "miss",
+                    "Package not found in local or available upstream indexes.",
+                )
+                raise
             existing = db.execute(
                 "select digest from files where repo=? and path=?", (owner, name)
             ).fetchone()
@@ -211,9 +219,37 @@ def serve(h, connect, root):
                     if items != sources.members(tx, repo, h):
                         raise policies.Conflict
 
-                upstream.cache(connect, root, owner, name, url, digest, guard)
+                activity.note(
+                    owner, "miss", "Package missing locally. Requesting upstream."
+                )
+                try:
+                    upstream.cache(connect, root, owner, name, url, digest, guard)
+                except Exception as exc:
+                    reason = (
+                        upstream.explain(exc)
+                        if isinstance(exc, (upstream.Unavailable, OSError))
+                        else type(exc).__name__
+                    )
+                    activity.note(
+                        owner, "error", "Package fetch or storage failed. " + reason
+                    )
+                    raise
+                activity.note(
+                    owner,
+                    "stored",
+                    "SHA-256 verified. Package available in local cache.",
+                )
             elif digest != existing[0]:
+                activity.note(
+                    owner,
+                    "error",
+                    "Stored package digest conflicts with requested version.",
+                )
                 raise policies.Conflict
+            elif sources.config(db, owner)["mode"] == "remote":
+                activity.note(
+                    owner, "hit", "Package found in cache. No upstream request."
+                )
         row = db.execute(
             "select digest,metadata from files where repo=? and path=?", (owner, name)
         ).fetchone()

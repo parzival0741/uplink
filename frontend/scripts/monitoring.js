@@ -58,6 +58,21 @@ function graph(title, points, color, unit, first, step) {
   return card;
 }
 async function monitoring(pane, rev) {
+  const tabs = el("div", "", "metricbar");
+  for (const label of ["Overview", "Logs"]) {
+    const b = action(
+      label,
+      () => {
+        monitorTab = label;
+        load();
+      },
+      label === monitorTab ? "primary" : "",
+    );
+    b.setAttribute("aria-pressed", String(label === monitorTab));
+    tabs.append(b);
+  }
+  pane.append(tabs);
+  if (monitorTab === "Logs") return logPanel(pane, rev);
   const d = await api("/metrics?hours=" + windowHours);
   if (rev !== version) return;
   const step = d.step,
@@ -228,4 +243,200 @@ async function monitoring(pane, rev) {
       "Application metrics exclude readiness probes and gateway-only responses. Registry approvals count authorization decisions. Registry payload bytes are not included. Refresh to update.",
     ),
   );
+}
+
+let monitorTab = "Overview";
+const logQuery = { hours: "24", repo: "", filter: "", q: "" };
+
+async function logPanel(pane, rev) {
+  $("hint").textContent =
+    "Request history and remote cache activity · Last 24 hours available";
+  const data = await api("/metrics?view=logs&" + new URLSearchParams(logQuery));
+  if (rev !== version) return;
+  const form = el("form", "", "logfilters");
+  function choose(key, title, options) {
+    const field = el("label", title),
+      input = el("select");
+    input.setAttribute("aria-label", title);
+    for (const [value, label] of options) input.add(new Option(label, value));
+    input.value = logQuery[key];
+    input.onchange = () => {
+      logQuery[key] = input.value;
+      form.requestSubmit();
+    };
+    field.append(input);
+    form.append(field);
+  }
+  choose("repo", "Repository", [
+    ["", "All repositories"],
+    ...data.repos.map((name) => [name, name]),
+  ]);
+  choose("filter", "Activity", [
+    ["", "All requests"],
+    ["cache", "Cache decisions"],
+    ["errors", "Errors and fallbacks"],
+  ]);
+  choose(
+    "hours",
+    "Time range",
+    ["1", "3", "6", "24"].map((x) => [x, "Last " + x + "h"]),
+  );
+  const search = el("input");
+  search.type = "search";
+  search.placeholder = "Path, user or decision";
+  search.value = logQuery.q;
+  search.maxLength = 100;
+  const field = el("label", "Search");
+  field.append(search);
+  form.append(field, el("button", "Refresh", "primary"));
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    logQuery.q = search.value;
+    load();
+  };
+  pane.append(form);
+  const remote = data.remotes.find((r) => r.name === logQuery.repo);
+  const paused = data.remotes.filter((r) => r.offline);
+  if (remote) {
+    const card = el("section", "", "admincard loginfo");
+    card.append(
+      badge(
+        remote.offline ? "Cache only" : "On demand",
+        remote.offline ? "amber" : "green",
+      ),
+      badge(remote.kind.toUpperCase()),
+      el(
+        "h2",
+        remote.name + " · " + remote.count.toLocaleString() + " cached files",
+      ),
+      el("div", remote.host),
+    );
+    card.append(
+      el(
+        "p",
+        remote.offline
+          ? "Upstream requests are disabled. Only previously cached packages can be served. Clear Cache only in repository settings to allow downloads."
+          : "Index requests fetch metadata. Package files enter storage only when a client requests them.",
+      ),
+    );
+    if (remote.kind === "rpm") {
+      card.append(
+        el(
+          "p",
+          "The upstream directory must contain repodata/repomd.xml. This check follows the current cache settings and may reuse fresh metadata.",
+        ),
+      );
+      const feedback = el("span");
+      feedback.setAttribute("role", "status");
+      const check = action("Check RPM metadata", async () => {
+        check.disabled = true;
+        feedback.textContent = "Checking index…";
+        try {
+          if (leaving || !csrf) throw Error();
+          const r = await fetch(
+            "/rpm/" + encodeURIComponent(remote.name) + "/repodata/repomd.xml",
+            {
+              headers: { "X-Uplink-Session": csrf },
+              redirect: "error",
+              cache: "no-store",
+              mode: "same-origin",
+            },
+          );
+          if (r.status === 401) return lock();
+          await r.text();
+          feedback.textContent = "HTTP " + r.status + " · Updating logs…";
+          await new Promise((resolve) => setTimeout(resolve, 3700));
+          if (rev === version) {
+            Object.assign(logQuery, { q: "", filter: "cache" });
+            load();
+          }
+        } catch {
+          feedback.textContent =
+            "Check failed. Refresh to see any recorded requests.";
+          check.disabled = false;
+        }
+      });
+      card.append(check, feedback);
+    }
+    pane.append(card);
+  } else if (!logQuery.repo && paused.length) {
+    const card = el("div", "", "admincard loginfo");
+    card.append(
+      el("strong", "Cache only · Upstream requests disabled"),
+      el("p", "Select a remote to inspect its local cache and settings."),
+    );
+    for (const r of paused.slice(0, 8))
+      card.append(
+        action(r.name, () => {
+          logQuery.repo = r.name;
+          load();
+        }),
+      );
+    pane.append(card);
+  }
+  pane.append(
+    el(
+      "small",
+      data.more
+        ? "Latest 200 matches · Narrow the filters for older requests"
+        : data.rows.length +
+            " requests · UTC · Allow a few seconds for new entries",
+    ),
+  );
+  if (!data.rows.length) {
+    pane.append(
+      el(
+        "section",
+        "No matching requests. Refresh after a client requests a package, or check the selected filters.",
+        "admincard",
+      ),
+    );
+    return;
+  }
+  const list = el("section", "", "loglist");
+  for (const [
+    ts,
+    actor,
+    client,
+    method,
+    path,
+    status,
+    ms,
+    bytes,
+    events,
+  ] of data.rows) {
+    const row = el("article", "", "logrow");
+    const meta = el("div", "", "logmeta");
+    meta.append(
+      badge(
+        "HTTP " + status,
+        status >= 500 ? "red" : status >= 400 ? "amber" : "green",
+      ),
+      el(
+        "time",
+        new Date(ts * 1000).toISOString().slice(5, 19).replace("T", " "),
+      ),
+      el("span", actor + " · " + client),
+      el("span", ms + " ms" + (bytes ? " · " + size(bytes) : "")),
+    );
+    row.append(meta, el("code", method + " " + path));
+    for (const [member, event, reason] of events) {
+      const line = el("div", "", "decision");
+      line.append(
+        badge(
+          event,
+          event === "error"
+            ? "red"
+            : event === "fallback" || event === "miss"
+              ? "amber"
+              : "group",
+        ),
+        el("strong", member),
+        " " + reason,
+      );
+      row.append(line);
+    }
+    list.append(row);
+  }
+  pane.append(list);
 }

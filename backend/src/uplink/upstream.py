@@ -15,6 +15,22 @@ class Unavailable(Exception):
     pass
 
 
+def explain(exc):
+    if isinstance(exc, Unavailable):
+        return str(exc)
+    if isinstance(exc, socket.gaierror):
+        return "DNS lookup failed"
+    if isinstance(exc, ssl.SSLCertVerificationError):
+        return "TLS certificate verification failed"
+    if isinstance(exc, ssl.SSLError):
+        return "TLS handshake failed"
+    if isinstance(exc, TimeoutError):
+        return "Upstream timed out"
+    if isinstance(exc, OSError):
+        return "I/O failure (errno " + str(exc.errno) + ")"
+    return "Invalid or incomplete response (" + type(exc).__name__ + ")"
+
+
 def validate(url):
     u = urlsplit(url)
     if (
@@ -53,6 +69,7 @@ class PinnedConnection(http.client.HTTPSConnection):
                 ip.is_multicast or not ip.is_global
             ) and f"{self.host}:{self.port}" not in private:
                 raise Unavailable("Origin not public")
+        reason = "Connection failed"
         for family, kind, proto, _, address in addresses:
             sock = socket.socket(family, kind, proto)
             sock.settimeout(self.timeout)
@@ -60,29 +77,34 @@ class PinnedConnection(http.client.HTTPSConnection):
                 sock.connect(address)
                 self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
                 return
-            except OSError:
+            except OSError as exc:
+                if reason == "Connection failed" or isinstance(
+                    exc, (TimeoutError, ssl.SSLError)
+                ):
+                    reason = explain(exc)
                 sock.close()
-        raise Unavailable("Cannot connect")
+        raise Unavailable(reason)
 
 
 @contextmanager
 def fetch(url):
     u = validate(url)
     conn = PinnedConnection(
-        u.hostname, u.port or 443, timeout=8, context=ssl.create_default_context()
+        u.hostname, u.port or 443, timeout=30, context=ssl.create_default_context()
     )
     try:
         conn.request(
             "GET",
             u.path or "/",
-            headers={"User-Agent": "Uplink/0.6", "Accept-Encoding": "identity"},
+            headers={"User-Agent": "Uplink/0.9", "Accept-Encoding": "identity"},
         )
         r = conn.getresponse()
         if r.status != 200:
-            raise Unavailable(f"Upstream HTTP {r.status}")
+            reason = " (redirects disabled)" if 300 <= r.status < 400 else ""
+            raise Unavailable(f"Upstream HTTP {r.status}{reason}")
         yield r
     except (OSError, http.client.HTTPException) as e:
-        raise Unavailable("Upstream unavailable") from e
+        raise Unavailable(explain(e)) from e
     finally:
         conn.close()
 

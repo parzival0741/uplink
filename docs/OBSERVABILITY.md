@@ -52,3 +52,20 @@ Alert on sustained 5xx responses, missing samples, rising queue depth, memory ap
 ## Design references
 
 The UI separates principals, permissions and resources following the [Google Cloud IAM console workflow](https://docs.cloud.google.com/iam/docs/granting-changing-revoking-access). The chart design pairs labels and numbers with color using [Atlassian data visualization guidance](https://atlassian.design/foundations/color/data-visualization-color/). The [JFrog access log](https://docs.jfrog.com/administration/docs/access-log) informs the distinction between accepted, denied and completed operations.
+
+## Monitoring → Logs
+
+Administrators can browse the last 24 hours of completed requests on the **Logs** tab. Select a repository, filter by cache decisions or errors and fallbacks, and search for a path, user or explanation. Select **Refresh** after a request completes. Allow a few seconds for the queue to flush. The latest 200 matches include UTC time, user, client family, HTTP method, path, response status, duration and measured bytes. A virtual request can appear under both its requested repository and a member that participated in resolution.
+
+For a remote, the card shows its current mode, hostname and number of files in the catalog. **Check RPM metadata** makes an ordinary request to the RPM index. It honors cache-only mode and the five-minute metadata lifetime. It can populate metadata but does not download every package. See [diagnosing an empty cache](REMOTE.md#diagnosing-an-empty-cache).
+
+| Event | What happened |
+|---|---|
+| refresh / index | Metadata was refreshed, reused or merged. Check the package count |
+| miss / stored | The package needed a download and passed validation before storage |
+| hit | The package was already in the catalog. Check the final HTTP status for delivery |
+| offline | The remote is configured to use local content only |
+| fallback | The upstream refresh failed. Only cached files are available from that snapshot, even if the client received HTTP 200 |
+| error | Read the reason for a missing index, HTTP refusal, connection problem, checksum failure or storage error |
+
+The admin endpoint is GET /metrics?view=logs with optional repo, q, hours (1, 3, 6 or 24) and filter (cache or errors). The Prometheus credential cannot read it. Cache descriptions are available only for requests processed after the upgrade. Each observation includes at most 64 decisions plus a truncation marker. As with the charts, this view shares the application's bounded queue and retention policy. It excludes raw Kubernetes and gateway logs, credentials, request bodies and query strings. Never put secrets in repository or artifact names. The worker expires observations and backups omit them.

@@ -512,3 +512,67 @@ aside .logo {
 #administration .gridwrap tr:hover td {
   background: #f6fbfd;
 }
+.logfilters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+.logfilters label {
+  flex: 1 1 140px;
+  min-width: 0;
+  margin: 0;
+}
+.logfilters label:last-of-type {
+  flex: 2 1 210px;
+}
+.logfilters select,
+.logfilters input {
+  width: 100%;
+  min-width: 0;
+}
+.loginfo {
+  border-left: 4px solid #087a72;
+}
+.loginfo p {
+  margin: 8px 0;
+  color: #475f77;
+}
+.loglist {
+  background: white;
+  border: 1px solid #dce4ec;
+  border-radius: 12px;
+}
+.logrow {
+  padding: 16px 20px;
+  overflow-wrap: anywhere;
+}
+.logrow + .logrow {
+  border-top: 1px solid #e7edf3;
+}
+.logmeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 13px;
+  color: #516680;
+  margin-bottom: 6px;
+}
+.logmeta span:last-child {
+  margin-left: auto;
+}
+.logrow code {
+  font-size: 14px;
+}
+.decision {
+  margin-top: 6px;
+  font-size: 14px;
+}
+.decision strong {
+  margin: 0 6px;
+}
+.badge.red {
+  color: #962f24;
+  background: #ffebe9;
+}

@@ -28,7 +28,7 @@ For DNF, set `baseurl=https://uplink.example.org/rpm/rpm-all/` in the [repositor
 - Users must be allowed to read the virtual repository and every member. A download key issued on the virtual repository is rejected if a member is restricted. Use an authorized user for that case. Publishing, incoming replication and mirror configuration are limited to hosted repositories.
 - Only anonymous HTTPS origins are supported. Uplink does not forward client credentials, follow redirects or accept URL credentials. Package links must stay on the configured host, except for PyPI's files.pythonhosted.org. Non-public upstream addresses are blocked by default. For a trusted private origin, explicitly allow its exact host and port in Helm `privateOrigins`, for example `packages.corp.example:443`. The transfer pods must trust its certificate. Limit outbound network access separately.
 - The Python adapter reads HTML Simple pages with SHA-256 fragments. The project root lists stored projects, not the full upstream catalog. The RPM adapter requires SHA-256 package entries and SHA-256 or SHA-512 primary metadata checksums. It supports plain XML, gzip and Zstandard. Merged indexes contain primary metadata only. No filelists, modular streams, errata or metadata signatures are produced.
-- Limits per response are 8 MiB for Simple pages, 64 MiB for compressed RPM metadata, 128 MiB for expanded primary XML and 16 GiB per downloaded artifact. The sender and replica workflows are separate from caching.
+- Limits per response are 8 MiB for Simple pages, 64 MiB for compressed RPM metadata, 512 MiB for expanded remote primary XML and 16 GiB per downloaded artifact. The sender and replica workflows are separate from caching.
 
 ## Offline behavior
 
@@ -43,3 +43,12 @@ PYTHONPATH="$PWD/backend/src" python tests/integration/offline.py liburing-2.9-2
 ```
 
 The test starts a temporary HTTPS origin and uses Chromium to configure six repositories. It rejects corrupt content, downloads two internal and two upstream files, shuts down the origin, starts a fresh HTTP listener and forces metadata expiry. It repeats the downloads with pip caching disabled and an empty DNF cache, compares the bytes and verifies member authorization. PostgreSQL tests require a fresh disposable database and UPLINK_DISPOSABLE_DB=1.
+
+## Diagnosing an empty cache
+
+1. Select **Monitoring → Logs** and the remote repository. **Cache only** prevents network access. Turn it off under repository settings if the remote is supposed to fetch packages.
+2. Select **Check RPM metadata**. A 404 from the upstream for repodata/repomd.xml means the configured directory needs checking. A website homepage, mirror selection page or directory containing only RPM files will not work. Use a direct HTTPS base matching the release and architecture. Create a new remote to change the upstream address.
+3. Confirm the log reports a nonempty index. Browsing a repository or retrieving metadata does not prefetch its contents. Using a DNF client configured with Uplink as the repository base, request a package with a cold client cache, for example `dnf --repo=uplink-fedora download liburing`. Use the repository ID in the client's configuration. Refresh Logs and look for **miss** and **stored**. Repeat from a clean client to see **hit**.
+4. If an upstream fails, check for **fallback** even when the HTTP response succeeded. A zero-file remote with no matching requests may simply have had no traffic during the selected interval.
+
+A tested example is [Fedora 44 Everything for x86_64](https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/). This is a release-specific example. Choose the correct repository for your own system and configure updates separately. Uplink does not expand DNF variables or provide a complete Fedora mirror.

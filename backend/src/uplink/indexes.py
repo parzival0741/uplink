@@ -14,7 +14,7 @@ from html.parser import HTMLParser
 from urllib.parse import quote, unquote, urlsplit
 from xml.etree import ElementTree as ET
 
-from uplink import packages, upstream
+from uplink import packages, upstream, activity
 
 TTL = 300
 
@@ -23,7 +23,7 @@ def fingerprint(value):
     return hashlib.sha256(value).hexdigest()
 
 
-def snapshot(root, repo, key, config, refresh):
+def snapshot(root, repo, key, config, refresh, *, streaming=False):
     directory = root / "origins" / repo
     directory.mkdir(parents=True, exist_ok=True)
     file = directory / fingerprint(key.encode())
@@ -33,16 +33,54 @@ def snapshot(root, repo, key, config, refresh):
             not file.exists() or time.time() - file.stat().st_mtime >= TTL
         ):
             try:
-                data = refresh()
-                with tempfile.NamedTemporaryFile(dir=directory, delete=False) as tmp:
-                    tmp.write(data)
-                os.replace(tmp.name, file)
+                with tempfile.NamedTemporaryFile(
+                    dir=directory, delete=False, mode="w+b"
+                ) as tmp:
+                    try:
+                        if streaming:
+                            refresh(tmp)
+                        else:
+                            tmp.write(refresh())
+                        tmp.flush()
+                        os.replace(tmp.name, file)
+                    finally:
+                        if os.path.exists(tmp.name):
+                            os.unlink(tmp.name)
+                activity.note(
+                    repo,
+                    "refresh",
+                    "Metadata downloaded and validated. Packages cache on demand.",
+                )
             except Exception as exc:
+                reason = upstream.explain(exc)
                 if not file.exists():
+                    activity.note(
+                        repo,
+                        "error",
+                        "Metadata refresh failed. " + reason + ". No local index.",
+                    )
                     raise upstream.Unavailable("Cannot refresh metadata") from exc
+                activity.note(
+                    repo,
+                    "fallback",
+                    reason + ". Using last good index and cached packages only.",
+                )
                 return file, False
-        if not file.exists():
-            raise upstream.Unavailable("No cached index")
+        elif config["offline"]:
+            if not file.exists():
+                activity.note(
+                    repo,
+                    "error",
+                    "Cache only is enabled. No local index. Enable upstream requests to populate it.",
+                )
+                raise upstream.Unavailable("No cached index")
+            activity.note(
+                repo,
+                "offline",
+                "Cache only is enabled. Filtering index to cached packages.",
+            )
+        else:
+            activity.note(repo, "index", "Fresh metadata served from disk.")
         return file, not config["offline"]
 
 
@@ -158,11 +196,17 @@ ET.register_namespace("", COMMON)
 ET.register_namespace("rpm", "http://linux.duke.edu/metadata/rpm")
 
 
-def primary(read):
+def primary(read, output=None):
     from defusedxml.ElementTree import fromstring
 
     index = fromstring(read("repodata/repomd.xml"))
+    if index.tag != "{" + REPO + "}repomd":
+        raise upstream.Unavailable(
+            "Expected RPM repomd.xml. Verify the upstream base directory"
+        )
     entry = index.find("{*}data[@type='primary']")
+    if entry is None:
+        raise upstream.Unavailable("repomd.xml has no primary index")
     path = entry.find("{*}location").get("href")
     data = read(path)
     checksum = entry.find("{*}checksum")
@@ -170,7 +214,9 @@ def primary(read):
         checksum.get("type") not in ("sha256", "sha512")
         or hashlib.new(checksum.get("type"), data).hexdigest() != checksum.text
     ):
-        raise ValueError
+        raise upstream.Unavailable(
+            "Primary metadata checksum mismatch or unsupported algorithm"
+        )
     if path.endswith(".gz"):
         stream = gzip.GzipFile(fileobj=io.BytesIO(data))
     elif path.endswith(".zst"):
@@ -182,15 +228,25 @@ def primary(read):
     elif path.endswith(".xml"):
         stream = io.BytesIO(data)
     else:
-        raise ValueError
+        raise upstream.Unavailable("Unsupported primary metadata compression")
+    # Large distribution indexes expand far beyond the compressed download.
+    dest = output if output is not None else io.BytesIO()
+    limit = (512 if output is not None else 128) << 20
     with stream:
-        raw = stream.read((128 << 20) + 1)
-    if len(raw) > 128 << 20:
-        raise ValueError
-    # Parse before replacing the last good snapshot, including on malformed XML.
-    for _ in records(io.BytesIO(raw)):
-        pass
-    return raw
+        while chunk := stream.read(1 << 20):
+            if dest.tell() + len(chunk) > limit:
+                raise upstream.Unavailable(
+                    "Expanded RPM metadata exceeds " + str(limit >> 20) + " MiB"
+                )
+            dest.write(chunk)
+    dest.seek(0)
+    try:
+        for _ in records(dest):
+            pass
+    except ET.ParseError as exc:
+        raise upstream.Unavailable("Invalid primary XML") from exc
+    if output is None:
+        return dest.getvalue()
 
 
 def records(file):
@@ -215,13 +271,21 @@ def records(file):
 
 
 def remote_primary(root, member, cfg):
-    def refresh():
-        base = cfg["origin"]
-        return primary(
-            lambda path: upstream.read(upstream.resolve(base, path), 64 << 20)
-        )
+    def refresh(output):
+        def read(path):
+            what = (
+                "repodata/repomd.xml"
+                if path == "repodata/repomd.xml"
+                else "primary metadata"
+            )
+            try:
+                return upstream.read(upstream.resolve(cfg["origin"], path), 64 << 20)
+            except Exception as exc:
+                raise upstream.Unavailable(what + ": " + upstream.explain(exc)) from exc
 
-    return snapshot(root, member, "rpm", cfg, refresh)
+        primary(read, output)
+
+    return snapshot(root, member, "rpm", cfg, refresh, streaming=True)
 
 
 def rpm_index(db, root, repo, items, name):
@@ -285,6 +349,11 @@ def rpm_index(db, root, repo, items, name):
                     loc.set("href", filename)
                     paths.add(filename)
                     body.write(ET.tostring(node))
+            activity.note(
+                repo,
+                "index",
+                f"RPM index built with {len(paths)} package entries. No RPMs fetched by this request.",
+            )
             body.seek(0)
             with tempfile.NamedTemporaryFile(dir=directory, delete=False) as tmp:
                 with gzip.GzipFile(filename="", fileobj=tmp, mode="wb", mtime=0) as gz:
@@ -328,6 +397,12 @@ def locate(db, root, items, kind, name):
         ).fetchone()
         if known:
             return member, known[0], None
+        if cfg["mode"] == "remote" and cfg["offline"]:
+            activity.note(
+                member,
+                "offline",
+                "Package missing locally. Cache only prevents download.",
+            )
         if cfg["mode"] == "remote" and not cfg["offline"]:
             try:
                 file, online = remote_primary(root, member, cfg)

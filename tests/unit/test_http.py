@@ -242,6 +242,15 @@ class EndpointTests(unittest.TestCase):
                 finally:
                     conn.close()
 
+    def test_monitoring_logs(self):
+        url = "/metrics?view=logs&filter=cache&repo=demo"
+        for role in ("writer", "reader"):
+            self.check("GET", url, 403, role)
+        self.check("GET", url, 401)
+        body = json.loads(self.check("GET", url, 200, "admin"))
+        self.assertIn("rows", body)
+        self.check("GET", url + "&hours=99", 400, "admin")
+
     def test_exporter_scope(self):
         with patch.dict(os.environ, {"UPLINK_SCRAPE_TOKEN": "fixture-secret"}):
             auth = {"Authorization": "Bearer fixture-secret"}
@@ -249,5 +258,6 @@ class EndpointTests(unittest.TestCase):
             self.assertIn(b"uplink_requests_5m", data)
             self.assertNotIn(b"readme", data)
             self.check("GET", "/metrics", 401, **auth)
+            self.check("GET", "/metrics?view=logs", 401, **auth)
             self.check("GET", "/repos", 401, **auth)
             self.check("GET", "/metrics?format=prometheus", 401)
