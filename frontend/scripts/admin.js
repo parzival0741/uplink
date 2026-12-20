@@ -17,6 +17,7 @@ async function administration(section) {
   pane.replaceChildren();
   $("crumb").textContent = "Administration";
   $("title").textContent = {
+    replication: "Replication",
     metrics: "Monitoring",
     backups: "Backups",
     groups: "Groups",
@@ -24,6 +25,8 @@ async function administration(section) {
     integrations: "Identity integrations",
   }[section];
   $("hint").textContent = {
+    replication:
+      "Copy hosted packages between Uplink servers over HTTPS. Local mirrors are managed in Repositories.",
     metrics: "Service activity, memory use and package downloads.",
     backups: "Encrypted snapshots while repositories stay online.",
     groups: "Assign people to groups, then grant access in Policies.",
@@ -33,6 +36,7 @@ async function administration(section) {
       "Manage external sign-in and API credentials. Only enrolled group members can use optional providers.",
   }[section];
   try {
+    if (section === "replication") return await replicationPanel(pane, rev);
     if (section === "backups") return await backupPanel(pane, rev);
     if (section === "metrics") return await monitoring(pane, rev);
     const data = await api(

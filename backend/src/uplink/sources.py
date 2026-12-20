@@ -5,6 +5,7 @@ import json
 from uplink import policies, upstream
 
 SCHEMA = """
+create table if not exists generations(repo text primary key,nonce text);
 create table if not exists sources(repo text primary key, mode text, origin text, members text,offline integer default 0,revision integer default 0);
 insert into sources(repo,mode,origin,members) select name,'hosted','','[]' from repos where true on conflict do nothing;
 """
@@ -12,7 +13,8 @@ insert into sources(repo,mode,origin,members) select name,'hosted','','[]' from 
 
 def config(db, repo):
     row = db.execute(
-        "select mode,origin,members,offline,revision from sources where repo=?", (repo,)
+        "select mode,origin,members,offline,revision,coalesce(nonce,'') from sources left join generations using(repo) where repo=?",
+        (repo,),
     ).fetchone()
     if not row:
         raise LookupError
@@ -22,6 +24,7 @@ def config(db, repo):
         members=json.loads(row[2]),
         offline=bool(row[3]),
         revision=row[4],
+        generation=row[5],
     )
 
 
@@ -108,3 +111,58 @@ def artifacts(db, items, after, search):
         ):
             result.setdefault(path, [path, digest, json.loads(metadata)])
     return [result[k] for k in sorted(result)[:101]]
+
+
+def dependencies(db, repo):
+    virtual = [
+        name
+        for name, raw in db.execute(
+            "select repo,members from sources where mode='virtual' order by repo"
+        )
+        if repo in json.loads(raw)
+    ]
+    rules = [
+        r[0]
+        for r in db.execute(
+            "select name from rule_targets where repo=? order by name", (repo,)
+        )
+    ]
+    count = db.execute("select count(*) from files where repo=?", (repo,)).fetchone()[0]
+    return dict(virtual=virtual, rules=rules, count=count)
+
+
+def delete_remote(db, repo, body):
+    """Only remove this registration. Content-addressed objects may be shared."""
+    import secrets
+
+    current = config(db, repo)
+    if current["mode"] != "remote":
+        raise policies.Forbidden
+    if (
+        body["confirmation"] != repo
+        or body["revision"] != current["revision"]
+        or body["generation"] != current["generation"]
+    ):
+        raise policies.Conflict
+    # Serialize against a concurrent cache commit and policy edits.
+    db.execute("update formats set revision=revision where repo=?", (repo,))
+    refs = dependencies(db, repo)
+    if refs["virtual"] or refs["rules"] or refs["count"] != body["count"]:
+        raise policies.Conflict
+    for table in (
+        "projects",
+        "files",
+        "clients",
+        "team_grants",
+        "grants",
+        "receivers",
+        "sources",
+        "formats",
+    ):
+        db.execute(f"delete from {table} where repo=?", (repo,))
+    db.execute("delete from repos where name=?", (repo,))
+    # Never reuse an old disk snapshot when the same name is created again.
+    db.execute(
+        "insert into generations values(?,?) on conflict(repo) do update set nonce=excluded.nonce",
+        (repo, secrets.token_hex(16)),
+    )

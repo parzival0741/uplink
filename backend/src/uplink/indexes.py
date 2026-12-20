@@ -26,7 +26,13 @@ def fingerprint(value):
 def snapshot(root, repo, key, config, refresh, *, streaming=False):
     directory = root / "origins" / repo
     directory.mkdir(parents=True, exist_ok=True)
-    file = directory / fingerprint(key.encode())
+    file = directory / fingerprint(
+        (
+            config.get("generation", "") + ":" + key
+            if config.get("generation")
+            else key
+        ).encode()
+    )
     with (directory / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if not config["offline"] and (
@@ -290,7 +296,14 @@ def remote_primary(root, member, cfg):
 
 def rpm_index(db, root, repo, items, name):
     # A removed member must not remain accessible via an old checksum URL.
-    identity = fingerprint(json.dumps([key for key, _ in items]).encode())
+    identity = fingerprint(
+        json.dumps(
+            [
+                key + (":" + cfg["generation"] if cfg.get("generation") else "")
+                for key, cfg in items
+            ]
+        ).encode()
+    )
     directory = root / "merged" / repo / identity
     directory.mkdir(parents=True, exist_ok=True)
     if name != "repomd.xml":

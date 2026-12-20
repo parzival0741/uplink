@@ -15,6 +15,7 @@ from uplink import http_policy, sessions
 from uplink import server as app
 
 PUBLIC = (
+    "/replication.js",
     "/policy-editor.js",
     "/backups.js",
     "/monitoring.js",
@@ -30,6 +31,7 @@ PUBLIC = (
     "/ready",
 )
 ADMIN = (
+    "/replication",
     "/backups",
     "/metrics",
     "/rules",
@@ -49,6 +51,7 @@ READ = (
     "/pypi/python/simple/",
 )
 WRITE = (
+    "/replication",
     "/backups",
     "/rules",
     "/repos",

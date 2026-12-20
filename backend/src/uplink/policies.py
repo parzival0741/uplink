@@ -214,7 +214,11 @@ def change(db, body):
         return True
     if body["action"] not in ("rotate", "revoke"):
         raise ValueError
-    table = "clients" if body.get("purpose") == "download" else "receivers"
+    table = {"download": "clients", "receive": "receivers", "export": "exports"}.get(
+        body.get("purpose", "receive")
+    )
+    if not table:
+        raise ValueError
     db.execute(f"delete from {table} where repo=?", (repo,))
     if body["action"] == "rotate":
         if (
@@ -223,14 +227,19 @@ def change(db, body):
         ):
             raise ValueError
         if (
-            table == "receivers"
+            table in ("receivers", "exports")
             and not db.execute(
                 "select 1 from sources where repo=? and mode='hosted'", (repo,)
             ).fetchone()
         ):
             raise ValueError
         key = secrets.token_urlsafe(32)
-        expires = int(time.time()) + 86400
+        days = body.get("days", 1)
+        if type(days) != int or days not in (
+            (1,) if table == "clients" else (1, 7, 30)
+        ):
+            raise ValueError
+        expires = int(time.time()) + days * 86400
         db.execute(
             f"insert into {table} values (?,?,?)",
             (repo, hashlib.sha256(key.encode()).hexdigest(), expires),
@@ -239,17 +248,19 @@ def change(db, body):
     return True
 
 
-def receiver(db, repo, header):
-    if not header.startswith("Replica "):
+def receiver(db, repo, header, export=False):
+    prefix = "Export " if export else "Replica "
+    table = "exports" if export else "receivers"
+    if not header.startswith(prefix):
         raise Forbidden
     row = db.execute(
-        "select token_hash,expires from receivers where repo=?", (repo,)
+        f"select token_hash,expires from {table} where repo=?", (repo,)
     ).fetchone()
     if (
         not row
         or row[1] <= time.time()
         or not hmac.compare_digest(
-            row[0], hashlib.sha256(header[8:].encode()).hexdigest()
+            row[0], hashlib.sha256(header[len(prefix) :].encode()).hexdigest()
         )
     ):
         raise Forbidden

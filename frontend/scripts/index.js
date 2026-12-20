@@ -1,4 +1,11 @@
-const adminViews = ["policies", "groups", "integrations", "backups", "metrics"];
+const adminViews = [
+  "policies",
+  "groups",
+  "integrations",
+  "backups",
+  "metrics",
+  "replication",
+];
 document.getElementById("modal").onclose = () => {
   if (!document.getElementById("modal").open)
     document.getElementById("editor").replaceChildren();
@@ -130,7 +137,7 @@ function go(v, r = repo) {
                 "/")
         : users
           ? "Manage local accounts. The bootstrap administrator is managed externally."
-          : "Open a repository to browse files or select repositories to manage replication.";
+          : "Open a repository to browse files or select hosted repositories for local mirroring. Use Replication for server-to-server transfers.";
   $("add").hidden = files ? !writable : !admin;
   $("add").textContent = files
     ? "↑ Upload artifact"
@@ -190,7 +197,7 @@ async function load() {
       ? ["Path", "SHA-256", "Properties", ""]
       : users
         ? ["Account", "Role", "Actions"]
-        : ["Repository", "Format", "Replication", "Pending copies", ""])
+        : ["Repository", "Format", "Local mirror", "Pending copies", ""])
       h.append(el("th", label));
     for (const [name, a, b, kind, restricted, write, mode] of list.slice(
       0,
@@ -240,12 +247,35 @@ async function load() {
         };
         cell(el("button", name, "link", open));
         cell(el("div", formats[kind]), el("small", mode));
-        cell(mode !== "hosted" ? "—" : a ? el("mark", "Enabled") : "Off");
+        cell(
+          mode !== "hosted" || kind === "oci"
+            ? "—"
+            : a
+              ? el("mark", "Enabled")
+              : "Off",
+        );
         cell(a ? String(b) : "—");
         cell(
           el("button", "Browse →", "link", open),
           ...(admin
             ? [
+                ...(mode === "remote"
+                  ? [
+                      action(
+                        "Delete remote",
+                        () => deleteRemote(name),
+                        "danger",
+                      ),
+                    ]
+                  : []),
+                ...(mode === "hosted" && kind !== "oci"
+                  ? [
+                      action("Replicate", () => {
+                        replicationRepo = name;
+                        administration("replication");
+                      }),
+                    ]
+                  : []),
                 ...(mode !== "hosted"
                   ? [el("button", "Settings", "", () => settings(name, kind))]
                   : []),
@@ -545,8 +575,8 @@ async function change(action) {
   if (!names.length) return message("Select repositories first.", true);
   if (
     !(await ask(
-      action +
-        " replication for " +
+      (action === "enable" ? "Enable" : "Disable") +
+        " local mirroring for " +
         names.length +
         " repositories?\n" +
         names.join(", "),
@@ -556,7 +586,7 @@ async function change(action) {
   try {
     await api("/repos", { action, names });
     selected.clear();
-    message("Replication updated.");
+    message("Local mirror updated.");
     load();
   } catch (e) {
     message(e.message, true);

@@ -19,6 +19,52 @@ class Tests(unittest.TestCase):
         self.addCleanup(paths.stop)
         u.init()
 
+    def test_remote_deletion(self):
+        opts = dict(mode="remote", origin="https://example.org/simple/")
+        u.configure(["cache", "member"], "create", kind="pypi", options=opts)
+        u.configure(
+            ["combined"],
+            "create",
+            kind="pypi",
+            options=dict(mode="virtual", members=["cache"]),
+        )
+        args = dict(confirmation="cache", revision=0, count=0, generation="")
+
+        def remove():
+            u.configure(["cache"], "delete_remote", options=args)
+
+        with self.assertRaises(u.policies.Conflict):
+            remove()
+        u.configure(
+            ["combined"],
+            "settings",
+            options=dict(mode="virtual", members=["member"], revision=0),
+        )
+        with u.connect() as db:
+            db.execute("insert into rules values ('protect','pypi',1,1)")
+            db.execute("insert into rule_targets values ('protect','cache')")
+        with self.assertRaises(u.policies.Conflict):
+            remove()
+        with u.connect() as db:
+            db.execute("delete from rule_targets where name='protect'")
+            db.execute("insert into files values('cache','a','test','{}',0)")
+            db.execute("insert into files values('member','a','test','{}',0)")
+        with self.assertRaises(u.policies.Conflict):
+            remove()
+        args["count"] = 1
+        remove()
+        u.configure(["cache"], "create", kind="pypi", options=opts)
+        with u.connect() as db:
+            self.assertTrue(u.sources.config(db, "cache")["generation"])
+            self.assertEqual(
+                db.execute("select repo from files").fetchall(), [("member",)]
+            )
+        args["count"] = 0
+        with self.assertRaises(u.policies.Conflict):
+            remove()
+        with self.assertRaises(u.policies.Forbidden):
+            u.configure(["combined"], "delete_remote", options=args)
+
     def test_selection(self):
         u.configure([f"r{i}" for i in range(250)], "create")
         for repo in ["r0", "r125", "r249"]:

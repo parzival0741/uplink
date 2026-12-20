@@ -23,6 +23,7 @@ from uplink import (
     backup,
     blobs,
     policies,
+    peers,
     providers,
     registry,
     sessions,
@@ -85,6 +86,7 @@ def init():
             + telemetry.SCHEMA
             + providers.SCHEMA
             + policies.SCHEMA
+            + peers.SCHEMA
             + sources.SCHEMA
             + """
         create table if not exists projects(repo text,path text,project text,primary key(repo,path));
@@ -116,7 +118,13 @@ def configure(names, action, guard=None, kind="generic", options=None):
     with closing(connect()) as db, db:
         if guard:
             guard(db)
-        if action == "create":
+        if DSN:
+            db.execute("select pg_advisory_xact_lock(71022)")
+        elif not db.in_transaction:
+            db.execute("begin immediate")
+        if action == "delete_remote" and len(names) == 1:
+            sources.delete_remote(db, names[0], options or {})
+        elif action == "create":
             for name in names:
                 created = db.execute(
                     "insert into repos(name) values (?) on conflict do nothing", (name,)
@@ -340,6 +348,7 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
             "/policy-editor.js",
             "/backups.js",
             "/monitoring.js",
+            "/replication.js",
             "/manage.js",
             "/admin.js",
             "/index.css",
@@ -447,6 +456,7 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
                 "/access",
                 "/rules",
                 "/metrics",
+                "/replication",
                 "/backups",
             )
             or self.command == "POST"
@@ -497,6 +507,7 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
             "/groups",
             "/integrations",
             "/rules",
+            "/replication",
             "/backups",
         ):
             if length > 65536 or self.headers.get("Content-Type") != "application/json":
@@ -504,9 +515,16 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length))
             if not isinstance(body, dict):
                 raise ValueError
+            if url.path == "/replication":
+                with closing(connect()) as db, db:
+                    self.guard(db)
+                    result = peers.update(db, body)
+                return self.reply(result)
             if url.path in ("/rules", "/backups"):
                 with closing(connect()) as db, db:
                     self.guard(db)
+                    if url.path == "/rules" and DSN:
+                        db.execute("select pg_advisory_xact_lock(71022)")
                     result = (
                         assignments.save(db, body)
                         if url.path == "/rules"
@@ -543,6 +561,8 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
             return self.reply(True)
         with closing(connect()) as db:
             if self.command == "GET":
+                if url.path == "/replication":
+                    return self.reply(peers.listing(db))
                 if url.path == "/rules":
                     return self.reply(assignments.listing(db))
                 if url.path == "/backups":
@@ -591,7 +611,11 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
                         ).fetchall()
                     )
                 if url.path == "/sources":
-                    return self.reply(sources.config(db, query["repo"][0]))
+                    name = query["repo"][0]
+                    cfg = sources.config(db, name)
+                    if cfg["mode"] == "remote":
+                        cfg.update(sources.dependencies(db, name))
+                    return self.reply(cfg)
                 if url.path == "/policies":
                     return self.reply(policies.describe(db, query["repo"][0]))
                 if url.path == "/artifacts":
@@ -621,6 +645,8 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
 def main():
     init()
     telemetry.start(connect, ROLE)
+    if ROLE in ("all", "worker"):
+        threading.Thread(target=peers.worker, args=(connect, ROOT), daemon=True).start()
     if ROLE == "worker":
         if os.getenv("UPLINK_BACKUP") == "1":
             threading.Thread(

@@ -22,6 +22,11 @@
       >Artifacts
     </button>
     <div id="adminnav" hidden>
+      <button id="replication">
+        <svg class="navicon" aria-hidden="true" viewBox="0 0 24 24">
+          <path d="M3 7h18l-5-5 M21 17H3l5 5" /></svg
+        >Replication
+      </button>
       <button id="metrics">
         <svg class="navicon" aria-hidden="true" viewBox="0 0 24 24">
           <path d="M3 18h18 M4 14l5-6 5 4 6-8 M3 4v16" /></svg
@@ -79,8 +84,8 @@
     </form>
     <div id="bulk" class="bar" hidden>
       <span class="grow" id="count"></span
-      ><button id="enable">Enable replication</button
-      ><button class="danger" id="remove">Remove replication</button>
+      ><button id="enable">Enable local mirror</button
+      ><button class="danger" id="remove">Disable local mirror</button>
     </div>
     <p id="status" role="status"></p>
     <div id="administration" hidden></div>
@@ -105,6 +110,7 @@
     <script src="/policy-editor.js" defer></script>
     <script src="/backups.js" defer></script>
     <script src="/monitoring.js" defer></script>
+    <script src="/replication.js" defer></script>
     <script src="/admin.js" defer></script>
   </main>
 </html>

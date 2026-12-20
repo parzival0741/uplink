@@ -7,7 +7,7 @@ import re
 import shutil
 import tempfile
 from contextlib import closing
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from uplink import activity, blobs, indexes, packages, policies, sources, upstream
 
@@ -107,12 +107,14 @@ def serve(h, connect, root):
     protocol, repo, name = match.groups()
     receive = protocol == "receive"
     write = h.command == "PUT"
+    exporting = receive and h.auth.startswith("Export ") and h.command == "GET"
 
     def authorize(db, commit=False):
         if commit:
             db.execute("update formats set revision=revision where repo=?", (repo,))
         if receive:
-            policies.receiver(db, repo, h.auth)
+            policies.receiver(db, repo, h.auth, exporting)
+            h.user = ("export/" if exporting else "receiver/") + repo
             return
         if getattr(h, "package_access", False) and not write:
             if not policies.package_client(db, repo, h.auth):
@@ -141,8 +143,16 @@ def serve(h, connect, root):
             items = sources.members(db, repo, h)
         if receive:
             if h.command == "GET" and name is None:
+                from uplink import peers
+
+                query = parse_qs(urlsplit(h.path).query)
+                if "kind" in query:
+                    response = peers.preflight(db, repo, query["kind"][0], query)
+                    if exporting and "list" in query:
+                        response = peers.manifest(db, repo, query.get("after", [""])[0])
+                    return h.reply(response)
                 return h.reply(True)
-            if not write:
+            if not write and not exporting:
                 raise policies.Forbidden
         if protocol in ("rpm", "pypi", "maven", "deb") and (protocol != kind or write):
             raise LookupError
@@ -215,6 +225,9 @@ def serve(h, connect, root):
                 db.commit()
 
                 def guard(tx):
+                    tx.execute(
+                        "update formats set revision=revision where repo=?", (owner,)
+                    )
                     authorize(tx)
                     if items != sources.members(tx, repo, h):
                         raise policies.Conflict

@@ -52,3 +52,11 @@ The test starts a temporary HTTPS origin and uses Chromium to configure six repo
 4. If an upstream fails, check for **fallback** even when the HTTP response succeeded. A zero-file remote with no matching requests may simply have had no traffic during the selected interval.
 
 A tested example is [Fedora 44 Everything for x86_64](https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os/). This is a release-specific example. Choose the correct repository for your own system and configure updates separately. Uplink does not expand DNF variables or provide a complete Fedora mirror.
+
+## Removing a remote
+
+As an administrator, open **Repositories**, find the remote and choose **Delete remote**. Remove any listed virtual memberships or named policy targets first. Review the number of cached files, type the exact repository name and confirm. A changed configuration or file count requires a fresh review.
+
+This action removes the remote registration, package records, project links, local grants and download key. It leaves the upstream and other repositories untouched. Shared blobs and disk snapshots are retained. A recreated repository uses a separate snapshot identity. This is not disk reclamation. Deleting a hosted or virtual repository is outside this action.
+
+The API uses POST /repos with action delete_remote, a single name in names, confirmation equal to that name, and the current revision, generation and count from GET /sources?repo=NAME. The older action remove only disables local mirroring.

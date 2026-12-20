@@ -1,6 +1,7 @@
 """Use a temporary TLS listener and a real mirror manifest."""
 
 import io
+import json
 import os
 import ssl
 import tempfile
@@ -93,13 +94,82 @@ class ReplicaTest(unittest.TestCase):
                             push(folder, url, secret)
                         push(folder, url, secret, public)
                         push(folder, url, secret, public)
+                        self.exercise_jobs(server, public, token["key"])
                         self.assertEqual((u.ROOT / digest).read_bytes(), b"demo")
                         self.assertEqual(u.replicate(), 0)
                         with u.connect() as db:
                             u.policies.change(
-                                db, dict(action="revoke", repo="dst", revision=1)
+                                db, dict(action="revoke", repo="dst", revision=2)
                             )
                         with self.assertRaises(RuntimeError):
                             push(folder, url, secret, public)
                     finally:
                         server.shutdown()
+
+    def exercise_jobs(self, server, ca, receive):
+        peer = f"localhost:{server.server_port}"
+        os.environ.update(
+            UPLINK_REPLICATION_KEY="aa" * 32,
+            UPLINK_PRIVATE_ORIGINS=peer,
+            UPLINK_PEER_CA=str(ca),
+        )
+        u.configure(["sending", "pulled"], "create")
+        u.store("sending", "space here", io.BytesIO(b"data"), 4, {"test": "value"})
+        with u.connect() as db:
+            export = u.policies.change(
+                db,
+                dict(action="rotate", purpose="export", repo="dst", revision=1, days=7),
+            )["key"]
+            self.assertRaises(
+                u.policies.Forbidden,
+                u.policies.receiver,
+                db,
+                "dst",
+                "Replica " + export,
+            )
+            self.assertRaises(
+                u.policies.Forbidden,
+                u.policies.receiver,
+                db,
+                "dst",
+                "Export " + receive,
+                True,
+            )
+            for direction, repo, key in (
+                ("push", "sending", receive),
+                ("pull", "pulled", export),
+            ):
+                data = dict(
+                    action="create",
+                    repo=repo,
+                    direction=direction,
+                    origin="https://" + peer,
+                    remote="dst",
+                    minutes=15,
+                    key=key,
+                )
+                with self.assertRaises(ValueError):
+                    u.peers.update(db, data | {"origin": "http://" + peer})
+                u.peers.update(db, data)
+                db.commit()
+                self.assertNotIn(key, json.dumps(u.peers.listing(db)))
+                self.assertTrue(u.peers.run_one(u.connect, u.ROOT))
+                job = db.execute(
+                    "select id,state,detail,revision from peers where repo=?", (repo,)
+                ).fetchone()
+                self.assertEqual(job[1], "complete", job)
+                u.peers.update(db, dict(action="run", id=job[0], revision=job[3]))
+                db.commit()
+                self.assertTrue(u.peers.run_one(u.connect, u.ROOT))
+                detail, revision = db.execute(
+                    "select detail,revision from peers where repo=?", (repo,)
+                ).fetchone()
+                self.assertTrue(detail.startswith("0 copied"), detail)
+                u.peers.update(db, dict(action="delete", id=job[0], revision=revision))
+                db.commit()
+            self.assertEqual(
+                db.execute("select count(*) from files where repo='pulled'").fetchone()[
+                    0
+                ],
+                2,
+            )

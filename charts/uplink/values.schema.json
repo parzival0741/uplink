@@ -106,6 +106,8 @@
         }
       }
     },
+    "privatePeers": {"type":"string"},
+    "replicationSecret": {"type":"string"},
     "privateOrigins": {
       "type": "string",
       "minLength": 0

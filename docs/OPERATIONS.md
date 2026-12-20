@@ -45,7 +45,7 @@ Open **Policies** and select **Edit policy** for a repository or artifact type. 
 
 Repositories start with global access for compatibility. Restrict the repository before uploading sensitive files. Disabling local users removes their grants. The local account form does not manage provider accounts. Avoid reusing subjects across issuers.
 
-A **Package downloads** key grants read-only access to one repository over Basic authentication with username `__token__` in local mode. A **Receive replicas** key authorizes incoming replication only. Each purpose has one independent key per repository. They expire in 24 hours and are shown once. Rotating revokes the old key. Removing a user or changing a user policy does not revoke machine keys. Use the separate Revoke controls. Receiver keys are an independent authentication mechanism even in JWT mode. Limit the receive route to intended peers at the ingress.
+A **Package downloads** key grants read-only access to one repository over Basic authentication with username `__token__` in local mode. A **Receive replicas** key authorizes incoming replication only. Each purpose has one independent key per repository. Keys expire in 24 hours by default and are shown once. Manage receive and read-only export keys in [Replication](REPLICATION.md). Rotating revokes the old key. Removing a user or changing a user policy does not revoke machine keys. Use the separate Revoke controls. Receiver keys are an independent authentication mechanism even in JWT mode. Limit the receive route to intended peers at the ingress.
 
 ## Maven releases
 

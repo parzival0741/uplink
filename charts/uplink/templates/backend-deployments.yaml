@@ -71,13 +71,21 @@ spec:
             {{- end }}
             {{- end }}
             {{- end }}
+            {{- if and $.Values.replicationSecret (ne $role "transfer") }}
+            - name: UPLINK_REPLICATION_KEY
+              valueFrom:
+                secretKeyRef: {name: {{ $.Values.replicationSecret | quote }}, key: key}
+            {{- if and $.Values.tls.enabled (eq $role "worker") }}
+            - {name: UPLINK_PEER_CA, value: /tls/ca.crt}
+            {{- end }}
+            {{- end }}
             - name: UPLINK_ROLE
               value: {{ $role }}
             - name: UPLINK_MAX_CONNECTIONS
               value: {{ $.Values.maxConnections | quote }}
-            {{- if eq $role "transfer" }}
+            {{- if ne $role "api" }}
             - name: UPLINK_PRIVATE_ORIGINS
-              value: {{ default "" $.Values.privateOrigins | quote }}
+              value: {{ if eq $role "worker" }}{{ default "" $.Values.privatePeers | quote }}{{ else }}{{ default "" $.Values.privateOrigins | quote }}{{ end }}
             {{- end }}
             {{- if and (eq $role "api") $.Values.metricsSecret }}
             - name: UPLINK_SCRAPE_TOKEN
@@ -137,7 +145,7 @@ spec:
             {{- if ne $role "api" }}
             - name: data
               mountPath: /app/data
-              readOnly: {{ eq $role "worker" }}
+              readOnly: {{ and (eq $role "worker") (not $.Values.replicationSecret) }}
             {{- if eq $role "worker" }}
             - name: mirror
               mountPath: /mirror

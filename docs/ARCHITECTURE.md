@@ -59,6 +59,7 @@ RPM metadata is generated on the first index request after the set of files chan
 | policies.py | Effective access, revision checks and scoped credential lifecycle |
 | transfers.py | Streaming, content addressing, immutable paths and receive handling |
 | packages.py | Python project names, Simple API and RPM indexes |
+| peers.py | Scheduled HTTPS push and pull, grant verification and transfer status |
 | replicate.py | One-shot HTTPS mirror sender |
 | index and signin HTML, CSS, JS | Document structure, presentation and browser interaction |
 

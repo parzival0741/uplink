@@ -1,6 +1,6 @@
 # Uplink
 
-Apache-2.0 artifact repository and browser console. **0.9 developer preview** serves Python wheels, RPM packages, Maven releases, signed APT snapshots, generic files, OCI images and Helm charts.
+Apache-2.0 artifact repository and browser console. **0.10 developer preview** serves Python wheels, RPM packages, Maven releases, signed APT snapshots, generic files, OCI images and Helm charts.
 
 [Quick start](docs/QUICKSTART.md) · [Documentation](docs/README.md) · [Helm installation](docs/HELM.md) · [Security checks](docs/TESTING.md) · [Backup and restore](docs/BACKUPS.md) · [Roadmap](docs/ROADMAP.md)
 
@@ -20,7 +20,7 @@ Apache-2.0 artifact repository and browser console. **0.9 developer preview** se
 
 ## Console
 
-- Under **Repositories**, create several names at once, search, or select across pages to enable and remove replication.
+- Under **Repositories**, create several names at once, search, or delete a remote, or select across pages for local mirroring. Configure [push and pull](docs/REPLICATION.md) in **Replication**.
 - Open a repository to search paths, expand SHA-256 checksums and download artifacts. **Upload artifact** accepts a destination path and key/value rows such as team = platform and build = 42. Replacing a path overwrites its properties.
 - Under **Users**, administrators can create accounts, reset passwords, change roles and disable logins. Editing requires a new password. Disabling removes the local credentials. The initial admin password comes from the configured secret. After setup the database holds the replacement password verifier.
 - Readers can list and download accessible content. Writers can also upload and replace artifacts. Administrators additionally manage users, repositories and replication. Use **Groups**, **Policies** and **Integrations** to manage membership, repository and format limits, and external sign-in. Machine credentials have separate grants.
@@ -45,7 +45,7 @@ UPLINK_SECURE_COOKIE=false PYTHONPATH=backend/src python3 -m uplink
 
 Open http://127.0.0.1:8080 and sign in as **admin** with the printed password. Choose a new password and sign in again. Keep it private. Create `releases, snapshots, staging` together. Names must start with a lowercase letter or digit and can include dots, underscores and hyphens (100 characters maximum).
 
-Select releases and staging, then click **Enable replication**. The header checkbox selects the current 100-row page. Selection carries across pages and resets on search. Select staging and click **Remove replication** to stop updates for staging alone. Refresh to see pending counts.
+Select releases and staging, then click **Enable local mirror**. The header checkbox selects the current 100-row page. Selection carries across pages and resets on search. Select staging and click **Disable local mirror** to stop updates for staging alone. Refresh to see pending counts.
 
 ## Try an upload
 
@@ -59,14 +59,14 @@ curl -fu admin "$base/repos?q=rel"
 curl -fu admin -H 'Content-Type: application/json' -d '{"action":"remove","names":["releases"]}' "$base/repos"
 ```
 
-PUT needs Content-Length. Replacing a path replaces its string metadata too. GET returns X-Metadata and a SHA-256 ETag. POST /repos accepts create, settings, enable or remove (replication only). GET /repos returns rows of name, enabled flag and unsynced count, including one lookahead row. Pass the last displayed name as after.
+PUT needs Content-Length. Replacing a path replaces its string metadata too. GET returns X-Metadata and a SHA-256 ETag. POST /repos accepts create, settings, delete_remote, enable or remove (the last two control local mirroring). GET /repos returns rows of name, enabled flag and unsynced count, including one lookahead row. Pass the last displayed name as after.
 
 ## Storage and credentials
 
 - Local mode seeds admin once from PASSWORD_FILE or UPLINK_PASSWORD. Until the initial password is replaced through /sign-in, repository and account access is denied. Use a unique initial secret outside disposable labs. Changing the secret after initialization will not reset an existing account. UPLINK_TOKEN or TOKEN_FILE grants full administrator API access after setup.
 - Uploads stream in 1 MiB chunks. Identical content shares one local blob under data/. SQLite tracks paths, properties and pending copies.
 - Set UPLINK_MIRROR before startup to a dedicated directory on a mounted volume. The default data/mirror shares the local disk. Enabling queues existing and future files. Each repository gets digest-named blobs and JSON manifests mapping paths to blobs and metadata. Removal preserves copies. In-flight blob writes may finish. Changing the destination requires rebuilding copy state, which is currently manual.
-- Keep this preview on loopback. It lacks built-in TLS, quotas, path-level permissions, garbage collection, mirror reconciliation and high availability. Old blobs can accumulate. A failing mirror can stall the worker. No production capacity claims.
+- Keep this preview on loopback. Use the TLS-enabled chart for network deployments. The preview lacks quotas, path-level permissions, garbage collection, mirror reconciliation and high availability. Old blobs can accumulate. A failing mirror can stall the worker. No production capacity claims.
 
 ## Identity and storage protection
 

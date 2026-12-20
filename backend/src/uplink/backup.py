@@ -137,6 +137,8 @@ def archive(connect, data, mirror, dest):
             "sessions",
             "clients",
             "receivers",
+            "exports",
+            "peers",
             "backup_jobs",
             "observations",
             "samples",

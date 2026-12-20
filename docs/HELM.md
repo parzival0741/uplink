@@ -23,9 +23,9 @@ Run from a checkout with Docker, Make, kubectl and Helm. Set REGISTRY to a regis
 export REGISTRY=registry.example.org/team
 make push REGISTRY="$REGISTRY"
 make package
-helm upgrade --install uplink ./uplink-0.9.1.tgz \
-  --set-string image="$REGISTRY/uplink:0.9.1" \
-  --set-string webImage="$REGISTRY/uplink-web:0.9.1" --wait
+helm upgrade --install uplink ./uplink-0.10.0.tgz \
+  --set-string image="$REGISTRY/uplink:0.10.0" \
+  --set-string webImage="$REGISTRY/uplink-web:0.10.0" --wait
 kubectl port-forward service/uplink-web 8080:8080
 ```
 
@@ -34,7 +34,7 @@ For loopback-only HTTP testing set `--set auth.secureCookie=false` on the initia
 Scale only the transfer tier with the same chart version.
 
 ```bash
-helm upgrade uplink ./uplink-0.9.1.tgz --reuse-values --set replicas.transfer=8 --wait
+helm upgrade uplink ./uplink-0.10.0.tgz --reuse-values --set replicas.transfer=8 --wait
 kubectl get deployments
 ```
 
@@ -58,6 +58,8 @@ Use one reviewed values file per environment. Start from [cluster values](../exa
 | backup | Mount the separate archive claim and key on the worker. Schedule in Backups |
 | tls | Enable TLS-only listeners and upstream verification. Keep Secure cookies on |
 | metricsSecret | Optional aggregate-only Prometheus credential. See [monitoring](OBSERVABILITY.md) |
+| replicationSecret | Secret containing the initiating server's peer credential encryption key. See [replication](REPLICATION.md) |
+| privatePeers | Comma-separated private host:port entries permitted for peer transfers |
 | privateOrigins | Exact trusted private HTTPS hosts and ports for upstream packages. Leave empty by default |
 
 ## Preview and upgrade

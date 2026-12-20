@@ -92,3 +92,9 @@ On 20 December 2026 an isolated k0s release ran the administrator Logs view agai
 | Repeat request | 200 in 90 ms. Logs recorded a local cache hit |
 
 Both downloads of liburing-2.13-2.fc44.x86_64.rpm contained 45,644 bytes. The catalog, stored file and both responses matched the upstream SHA-256 digest `02a61fe09711808b2a709cb744ab69f73bf34ea359e27ffde1b01d0173faebb3`. Timings are individual observations. The separate pip and DNF regression verified offline fallback, member permissions and the Logs workflow. Reader, writer, anonymous and exporter requests were denied access to the log view.
+
+## Peer transfers and remote removal on 0.10.0
+
+Two installations on a single k0s node used separate namespaces, PostgreSQL catalogs and volumes. The initiating worker trusted the lab CA and one private HTTPS hostname and port. Chromium created a push and a pull with 15-minute schedules. The immediate runs copied a file in each direction, including a nested path with a space and string metadata. The received bytes matched. Manually repeating each rule reported one unchanged file and zero copied. After revoking the receive and export grants, both attempts returned the expected HTTP 403. The test exercised immediate and manually retriggered runs, without waiting for the next scheduled interval.
+
+A browser check removed a disposable remote and confirmed the settings endpoint returned 404. Unit tests covered virtual and policy references, file count changes, stale confirmations after recreation and preservation of another repository's shared records.

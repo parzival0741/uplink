@@ -1,6 +1,6 @@
 # Build and publish both images before installing.
-image: uplink:0.9.1
-webImage: uplink-web:0.9.1
+image: uplink:0.10.0
+webImage: uplink-web:0.10.0
 
 # Pre-created Secret and PVC names in the release namespace.
 existingSecret: uplink-config
@@ -62,3 +62,8 @@ blobs:
 
 # Optional existing Secret with key token. Grants aggregate metrics only.
 metricsSecret: ""
+# Secret containing a 64-character random hex key in key. Enables peer jobs.
+replicationSecret: ""
+
+# Worker-only private HTTPS peer allowlist, comma-separated host:port entries.
+privatePeers: ""
