@@ -576,3 +576,30 @@ aside .logo {
   color: #962f24;
   background: #ffebe9;
 }
+.storageBar {
+  display: grid;
+  gap: 4px;
+  min-width: 140px;
+  font-size: 13px;
+  color: #47627e;
+}
+.storageBar progress {
+  height: 9px;
+  width: 100%;
+  accent-color: #077c72;
+}
+.storageActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.storageTable {
+  min-width: 0;
+}
+#previewFiles {
+  max-height: 38vh;
+  overflow: auto;
+}
+dialog:has(#previewFiles) {
+  width: min(780px, 94vw);
+}

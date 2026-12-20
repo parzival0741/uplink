@@ -86,3 +86,7 @@ bash scripts/recovery.sh restore "$archive"
 
 The script checks archive integrity, restores the dump in one transaction, compares catalog row counts and verifies the SHA-256 of every distinct catalog file. On failure quarantine the partial restore and retry with fresh targets. Provision the correct UID, GID and permissions for recovered storage before mounting it. Check accounts and grants, reissue machine keys, test known downloads with pip, DNF, Helm and container clients, compare registry digests, and check mirror manifests. Record elapsed time and data loss before approving any cutover.
 
+
+### Trash and retention
+
+Online archives include package digests referenced only by Trash. A PostgreSQL advisory lock coordinates the snapshot with physical collection. Pending collection jobs are excluded. After restoration, review retention and purge settings before re-enabling automation. Older snapshots may predate storage accounting. Allow the worker to measure their files. Trash and package protection cannot replace an independent backup.

@@ -48,6 +48,7 @@ class Tests(unittest.TestCase):
         with u.connect() as db:
             db.execute("delete from rule_targets where name='protect'")
             db.execute("insert into files values('cache','a','test','{}',0)")
+            u.storage.record(db, "cache", "a", "test", 4, 1)
             db.execute("insert into files values('member','a','test','{}',0)")
         with self.assertRaises(u.policies.Conflict):
             remove()

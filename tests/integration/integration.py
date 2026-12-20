@@ -142,6 +142,8 @@ try:
         click("Save named policy")
         page.get_by_text("read-demo", exact=True).wait_for()
         page.get_by_text("Read only", exact=True).wait_for()
+        page.click("#storage")
+        page.get_by_role("button", name="Edit safeguards").wait_for()
         page.click("#metrics")
         page.locator(".chart").first.wait_for()
         page.click("#backups")

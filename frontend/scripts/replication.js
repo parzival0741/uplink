@@ -1,47 +1,4 @@
 let replicationRepo = "";
-async function deleteRemote(name) {
-  try {
-    const state = await api("/sources?repo=" + encodeURIComponent(name));
-    const blockers = [];
-    if (state.virtual.length)
-      blockers.push(
-        "Remove this member from virtual repositories " +
-          state.virtual.join(", ") +
-          ".",
-      );
-    if (state.rules.length)
-      blockers.push(
-        "Remove this target from policies " + state.rules.join(", ") + ".",
-      );
-    if (blockers.length)
-      return message("Cannot delete " + name + ". " + blockers.join(" "), true);
-    edit(
-      "Delete remote · " + name,
-      '<p id="deleteSummary"></p><label>Type the repository name to confirm<input id="confirmRemote" required autocomplete="off"></label>',
-      async () => {
-        const confirmation = $("confirmRemote").value;
-        if (confirmation !== name) throw Error("The name must match exactly.");
-        await api("/repos", {
-          action: "delete_remote",
-          names: [name],
-          revision: state.revision,
-          generation: state.generation,
-          count: state.count,
-          confirmation,
-        });
-        historyKeys = [""];
-        selected.clear();
-      },
-      "Delete remote",
-    );
-    $("deleteSummary").textContent =
-      "Delete this configuration, access grants and " +
-      state.count +
-      " cached file records? Shared storage bytes and the upstream server are untouched.";
-  } catch (e) {
-    message(e.message, true);
-  }
-}
 const schedules = [
   [0, "Once"],
   [5, "Every 5 minutes"],

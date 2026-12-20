@@ -1,5 +1,6 @@
 """Artifact streams and receiver endpoint. No package bytes flow through the catalog service."""
 
+import time
 import hashlib
 import json
 import os
@@ -9,7 +10,16 @@ import tempfile
 from contextlib import closing
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from uplink import activity, blobs, indexes, packages, policies, sources, upstream
+from uplink import (
+    storage,
+    activity,
+    blobs,
+    indexes,
+    packages,
+    policies,
+    sources,
+    upstream,
+)
 
 
 def store(
@@ -33,6 +43,9 @@ def store(
         if not row:
             raise LookupError
         kind = row[0]
+        storage.reserve(db, root, length)
+        size = length
+        generation = sources.config(db, repo)["generation"]
     sha = hashlib.sha256()
     with tempfile.NamedTemporaryFile(dir=root) as tmp:
         while length:
@@ -47,16 +60,21 @@ def store(
         if expected is not None and expected != digest:
             raise ValueError
         packages.validate(kind, path, tmp.name)
-        blobs.publish(tmp.name, digest)
         with closing(connect()) as db, db:
             if guard:
                 guard(db)
+            storage.gc_lock(db)
+            immutable = kind != "generic" or expected is not None
+            if not storage.admission(db, repo, path, digest, size, metadata, immutable):
+                return digest
+            if generation != sources.config(db, repo)["generation"]:
+                raise policies.Conflict
+            blobs.publish(tmp.name, digest)
             if blobs.mode() == "filesystem":
                 try:
                     os.link(tmp.name, root / digest)
                 except FileExistsError:
                     pass
-            immutable = kind != "generic" or expected is not None
             clause = (
                 "do nothing"
                 if immutable
@@ -73,6 +91,7 @@ def store(
                 ).fetchone()
                 if old[0] != digest or json.loads(old[1]) != metadata:
                     raise policies.Conflict
+            storage.record(db, repo, path, digest, size, int(time.time()))
             if kind == "pypi":
                 db.execute(
                     "insert into projects values (?,?,?) on conflict do nothing",
@@ -268,5 +287,12 @@ def serve(h, connect, root):
         ).fetchone()
         if not row:
             raise LookupError
+        if mode != "hosted" and h.command == "GET":
+            now = int(time.time())
+            db.execute(
+                "update file_life set touched=? where repo=? and path=? and digest=? and touched<?",
+                (now, owner, name, row[0], now - 60),
+            )
+            db.commit()
     with blobs.materialize(root, row[0]) as source:
         return download(h, source, row)

@@ -5,6 +5,7 @@ const adminViews = [
   "backups",
   "metrics",
   "replication",
+  "storage",
 ];
 document.getElementById("modal").onclose = () => {
   if (!document.getElementById("modal").open)
@@ -78,6 +79,10 @@ async function api(url, body) {
   }
   if (r.ok) resetIdle();
   if (r.status === 204) return;
+  if (r.status === 507)
+    throw Error(
+      "Insufficient capacity. Check the repository quota, volume reserve and inventory status.",
+    );
   if (r.status === 409)
     throw Error(
       "Conflict. Refresh before editing. Package filenames are immutable.",
@@ -259,6 +264,9 @@ async function load() {
           el("button", "Browse →", "link", open),
           ...(admin
             ? [
+                ...(kind !== "oci"
+                  ? [action("Storage", () => openStorage(name))]
+                  : []),
                 ...(mode === "remote"
                   ? [
                       action(

@@ -128,7 +128,14 @@ def restore(source, data, mirror):
     count = 0
     with psycopg.connect(dsn) as db:
         with db.cursor(name="digests") as cur:
-            cur.execute("select distinct digest from files")
+            actual = db.execute(
+                "select to_regclass('public.discarded_files')"
+            ).fetchone()[0]
+            cur.execute(
+                "select digest from files union select digest from discarded_files"
+                if actual
+                else "select distinct digest from files"
+            )
             for (digest,) in cur:
                 verify(data / digest, digest)
                 blobs.publish(data / digest, digest)
@@ -136,6 +143,9 @@ def restore(source, data, mirror):
         for table in ("sessions", "receivers", "clients"):
             if db.execute(f"select 1 from {table} limit 1").fetchone():
                 raise ValueError("Unexpected live credentials")
+        if actual:
+            db.execute("update limits set automatic=0")
+            db.execute("update space set purge=0,sampled=0,collector=0")
         # New target has no retention history. Require explicit schedule re-enrollment.
         settings = json.loads(
             db.execute("select settings from backup_config").fetchone()[0]

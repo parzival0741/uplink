@@ -41,3 +41,33 @@ Changing provider settings alone does not migrate old files. Take a verified onl
 A new node provides scheduling capacity. Kubernetes will not move existing replicas simply because the node joined. Place new replicas across nodes, verify the shared PVC really mounts from both nodes and check PostgreSQL connection headroom. A lab hostPath labeled RWX still points to a disk on one machine. Migrate it before scheduling on another node.
 
 The HTTP tiers are independently scalable. Registry capacity follows web replicas. The worker is deliberately a single writer. Database connections, hashing credentials, metadata indexing, storage bandwidth and file locks can limit throughput first. Match replica counts to measured latency and connection budgets. The [lab measurements](VERIFICATION.md) compare replica counts on a single node.
+
+## Managing storage in 0.11
+
+Sign in as an administrator and open **Storage**. The overview shows the worker's last filesystem sample, the total logical size of live files, Trash and the collection queue. For cloud backends the volume gauge measures local staging space. It cannot report bucket capacity. Two paths with the same digest count twice toward quotas even if they occupy a single blob. Virtual repositories use their members' storage. OCI images and OCI Helm charts use the separate registry and are excluded.
+
+1. Open **Edit safeguards** to set the volume warning percentage, free-space reserve and Trash grace period. Warnings appear in the console. The reserve is a per-transfer check. Concurrent staging can still exhaust a disk. Leave room for indexes, temporary downloads and backups.
+2. Filter by repository and choose **Manage**. Under **Edit storage policy**, set a logical quota and optionally protect releases with immutability. Zero disables a limit. New paths are allowed under immutability. Existing paths cannot be changed or removed while it is on. An administrator can turn it off. Use **Protect** for an individual file. Package formats may impose additional write restrictions.
+3. Choose a minimum age and how many newest files to retain. Hosted age counts from creation and remote age counts from last use. Both conditions apply when both are set. Newest means files ordered by creation time, then path, not semantic versions. Review related files together, especially Maven sidecars and signed APT trees. Prefer protecting complete releases or disabling automated cleanup there.
+4. Run **Preview cleanup** before enabling automation. The preview covers at most 500 paths. If the selection changes, request a fresh preview. Automatic cleanup runs in the worker, skips remotes explicitly configured offline and moves matches to Trash. An upstream outage alone does not set offline mode. An evicted remote file may need an upstream fetch on the next request.
+5. To remove a whole repository choose **Delete repository**, resolve the displayed dependencies, and type its name. **Trash** restores an entire batch or repository. Restores reject conflicting paths, changed repository identities and quota overruns. Restored repositories start restricted with automatic cleanup disabled. Reissue credentials and review grants. Restored files start a new age window.
+6. Check **History** for the latest 50 actions. The default grace period is 30 days. Changing it affects future entries. Expiry only triggers permanent removal when automatic purge is enabled. Manual purge requires typing PURGE and is irreversible in Uplink.
+
+```mermaid
+flowchart TD
+  Live[Live file] -->|Delete or apply retention| Trash[Recoverable batch]
+  Trash -->|Restore after checks| Live
+  Trash -->|Manual purge or enabled expiry| Queue[Queued digest]
+  Live -->|Replace generic content| Queue
+  Queue -->|Collector enabled and at least one hour old| Check{Any live or Trash reference?}
+  Check -->|Yes| Keep[Keep shared bytes]
+  Check -->|No| Remove[Delete package blob]
+```
+
+### Deployment and recovery
+
+Quotas, automatic cleanup, automatic purge and physical collection start disabled. The worker measures pre-upgrade files in batches of 500. Their age starts at inventory. Investigate missing objects in worker logs if counts remain incomplete. Quota changes and repository deletion require complete measurements. A rejected write can return HTTP 507. Check both free space and repository limits.
+
+To enable physical collection set the chart value `collectBlobs: true` after verifying backups and exclusive ownership of the data volume or bucket prefix. Never share that prefix with another catalog. The worker needs write access and the provider's object deletion permission. Cloud versioning and retention can keep billed copies. Only explicitly queued digests are considered. Old orphan files, registry storage, metadata snapshots, mirror copies and unfinished multipart transfers need separate maintenance. Deletions do not propagate to peers. The queue size is not an estimate of reclaimable bytes.
+
+Administrator clients read GET /storage with optional repo, q, after and offset parameters. POST /storage accepts global, settings, preview, apply, pin, unpin, trash, archive, restore and purge actions. Supply the current revision for settings, the preview token for apply, and the observed digest for file operations. See [lifecycle tests](../tests/unit/test_lifecycle.py) for request fields.

@@ -98,3 +98,11 @@ Both downloads of liburing-2.13-2.fc44.x86_64.rpm contained 45,644 bytes. The ca
 Two installations on a single k0s node used separate namespaces, PostgreSQL catalogs and volumes. The initiating worker trusted the lab CA and one private HTTPS hostname and port. Chromium created a push and a pull with 15-minute schedules. The immediate runs copied a file in each direction, including a nested path with a space and string metadata. The received bytes matched. Manually repeating each rule reported one unchanged file and zero copied. After revoking the receive and export grants, both attempts returned the expected HTTP 403. The test exercised immediate and manually retriggered runs, without waiting for the next scheduled interval.
 
 A browser check removed a disposable remote and confirmed the settings endpoint returned 404. Unit tests covered virtual and policy references, file count changes, stale confirmations after recreation and preservation of another repository's shared records.
+
+## Storage lifecycle on 0.11.0
+
+Upgraded an isolated k0s namespace with PostgreSQL and the filesystem provider. A TLS 1.3 client wrote the same 28-byte payload to two paths under a 56-byte quota. The next path returned 507. A protected path rejected deletion with 409. Restoring the deleted file and later its entire repository preserved the payload. Chromium opened Storage and displayed the cleanup preview. The online backup finished with a repository in Trash (501,909,663 archive bytes). This run did not repeat the full disaster restore.
+
+Enabled collection only in the isolated namespace. Advanced the queue timestamp for the test digest to simulate the one-hour delay. After the first collection pass the second repository still served identical bytes. After its final purge and a second accelerated pass, the file disappeared from disk. No live S3 or Azure deletion was tested.
+
+Local regression checks passed 28 unit and HTTP tests, three chart tests, strict Helm lint and the Chromium session suite. The offline clients retrieved two RPMs and two wheels and checked their hashes. Earlier sustained load measurements above apply to the versions identified there.

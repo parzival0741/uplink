@@ -23,9 +23,9 @@ Run from a checkout with Docker, Make, kubectl and Helm. Set REGISTRY to a regis
 export REGISTRY=registry.example.org/team
 make push REGISTRY="$REGISTRY"
 make package
-helm upgrade --install uplink ./uplink-0.10.0.tgz \
-  --set-string image="$REGISTRY/uplink:0.10.0" \
-  --set-string webImage="$REGISTRY/uplink-web:0.10.0" --wait
+helm upgrade --install uplink ./uplink-0.11.0.tgz \
+  --set-string image="$REGISTRY/uplink:0.11.0" \
+  --set-string webImage="$REGISTRY/uplink-web:0.11.0" --wait
 kubectl port-forward service/uplink-web 8080:8080
 ```
 
@@ -34,7 +34,7 @@ For loopback-only HTTP testing set `--set auth.secureCookie=false` on the initia
 Scale only the transfer tier with the same chart version.
 
 ```bash
-helm upgrade uplink ./uplink-0.10.0.tgz --reuse-values --set replicas.transfer=8 --wait
+helm upgrade uplink ./uplink-0.11.0.tgz --reuse-values --set replicas.transfer=8 --wait
 kubectl get deployments
 ```
 
@@ -79,3 +79,7 @@ For an existing 0.8 release, plain --reuse-values can omit defaults introduced s
 ## Chart organization
 
 Chart templates separate gateway configuration, the web Deployment, shared backend Deployments and three Services. The gateway configuration checksum triggers a web rollout. Secret changes still require restarting affected deployments. A schema rejects misspelled settings and invalid types. Run make test-chart for the local/JWT and OCI combinations. See [Helm template practices](https://docs.helm.sh/docs/chart_best_practices/templates/) and [chart schema support](https://helm.sh/docs/topics/charts/).
+
+### Storage lifecycle
+
+Leave `collectBlobs` false for upgrades until you verify backups, inventory and exclusive ownership of the package store. Enabling it grants the worker write access to the data mount for physical reclamation. Configure logical policies separately in [Storage](STORAGE.md#managing-storage-in-011). Keep the worker at one replica.

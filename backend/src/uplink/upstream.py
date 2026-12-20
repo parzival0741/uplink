@@ -1,5 +1,6 @@
 """Outbound requests are never authenticated with the caller's credentials."""
 
+import shutil
 import hashlib
 import http.client
 import ipaddress
@@ -144,9 +145,18 @@ def _cache(connect, root, repo, name, url, digest, guard, store):
             if existing[0] != digest:
                 raise Unavailable("Origin replaced an immutable package")
             return
+    from uplink import storage
+
     with fetch(url) as response, tempfile.TemporaryFile(dir=root) as tmp:
+        with closing(connect()) as db:
+            storage.reserve(
+                db, root, int(response.getheader("Content-Length") or 0) * 2
+            )
+            floor = db.execute("select reserve from space").fetchone()[0]
         sha = hashlib.sha256()
         while chunk := response.read(1 << 20):
+            if floor and shutil.disk_usage(root).free < floor + len(chunk):
+                raise storage.Capacity
             tmp.write(chunk)
             sha.update(chunk)
             if tmp.tell() > 16 << 30:

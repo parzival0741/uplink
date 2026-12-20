@@ -1,6 +1,6 @@
 # Private loopback lab only. Preload images on the node.
-image: localhost/uplink:0.10.0
-webImage: localhost/uplink-web:0.10.0
+image: localhost/uplink:0.11.0
+webImage: localhost/uplink-web:0.11.0
 existingSecret: uplink-bootstrap
 auth:
   secureCookie: false

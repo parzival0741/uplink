@@ -47,8 +47,8 @@ docker pull "$HOST/containers/myapp:1.0"
 
 helm registry login "$HOST"
 helm package charts/uplink
-helm push uplink-0.10.0.tgz "oci://$HOST/containers"
-helm pull "oci://$HOST/containers/uplink" --version 0.10.0
+helm push uplink-0.11.0.tgz "oci://$HOST/containers"
+helm pull "oci://$HOST/containers/uplink" --version 0.11.0
 ```
 
 Open containers in **Repositories** to inspect the tags, digests and client references. Use native clients for transfers. [Helm derives the chart name and version from the package](https://helm.sh/docs/topics/registries/). See [Distribution settings](https://distribution.github.io/distribution/about/configuration/) for storage and HTTP details.
@@ -65,7 +65,7 @@ Choose OCI and Virtual in the creation form. Add hosted namespaces in resolution
 podman login registry.example.org
 podman pull registry.example.org/prod-docker/demo:1
 helm registry login registry.example.org
-helm pull oci://registry.example.org/prod-docker/uplink --version 0.10.0
+helm pull oci://registry.example.org/prod-docker/uplink --version 0.11.0
 ```
 
 Uplink resolves a manifest tag or digest and individual blobs to the first matching member. The console merges the tag inventory by name. The native tags/list endpoint returns the first matching repository's list. Deletion and writes through a virtual namespace are denied. See the [scanner policy example](ACCESS.md) and [client test results](VERIFICATION.md).

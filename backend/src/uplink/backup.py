@@ -130,6 +130,9 @@ def archive(connect, data, mirror, dest):
         closing(connect()) as db,
         db,
     ):
+        # Acquire a session lock before exporting the snapshot. Connection close releases it.
+        db.execute("select pg_advisory_lock_shared(71023)")
+        db.commit()
         db.execute("set transaction isolation level repeatable read, read only")
         snapshot = db.execute("select pg_export_snapshot()").fetchone()[0]
         dump = Path(scratch, "catalog.dump")
@@ -139,6 +142,7 @@ def archive(connect, data, mirror, dest):
             "receivers",
             "exports",
             "peers",
+            "candidates",
             "backup_jobs",
             "observations",
             "samples",
@@ -187,7 +191,9 @@ def archive(connect, data, mirror, dest):
             with proc.stdin, tarfile.open(mode="w|", fileobj=proc.stdin) as tar:
                 tar.add(dump, arcname="catalog.dump")
                 with db.cursor(name="captured") as cur:
-                    cur.execute("select distinct digest from files")
+                    cur.execute(
+                        "select digest from files union select digest from discarded_files"
+                    )
                     for (digest,) in cur:
                         if not re.fullmatch("[0-9a-f]{64}", digest):
                             raise ValueError

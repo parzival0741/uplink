@@ -8,11 +8,11 @@ Use a fresh disposable PostgreSQL database only. The test writes example users, 
 
 ## Request coverage
 
-[The HTTP allowlist](../backend/src/uplink/http_policy.py) has 31 exact routes and six path prefixes. [The endpoint suite](../tests/unit/test_http.py) starts a real loopback listener with a temporary database. Its inventory check fails when a route is added without a matching test case. Every listed route gets an unsupported-method check. Expectations vary with the operation.
+[The HTTP allowlist](../backend/src/uplink/http_policy.py) has 32 exact routes and six path prefixes. [The endpoint suite](../tests/unit/test_http.py) starts a real loopback listener with a temporary database. Its inventory check fails when a route is added without a matching test case. Every listed route gets an unsupported-method check. Expectations vary with the operation.
 
 | Surface | Automated checks |
 |---|---|
-| GET /, /sign-in, /console, /ready, ten static assets | Exact status, fixed redirects and response headers |
+| GET /, /sign-in, /console, /ready, eleven static assets | Exact status, fixed redirects and response headers |
 | POST /session, /logout | Malformed or anonymous requests, password rotation, tab replacement, expiry and logout through Chromium |
 | GET /me, /repos, /artifacts, /inventory | Anonymous denial and reader success |
 | GET /replication, /metrics, /backups, /rules, /users, /access, /sources, /policies, /groups, /integrations | Admin success, anonymous denial and both reader and writer denial |
@@ -33,3 +33,5 @@ The 0.8 local verification included 13 unit and HTTP tests, two chart tests cove
 References include the [OWASP authorization guidance](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html), [Kubernetes security checklist](https://kubernetes.io/docs/concepts/security/security-checklist/) and [GitHub Python test guidance](https://docs.github.com/en/actions/tutorials/build-and-test-code/python).
 
 See [0.9 verification](VERIFICATION.md) for the current build and deployment results.
+
+The lifecycle suite races two writers against one quota, checks stale previews and restore conflicts, exercises protected and immutable files, restores an automatically removed batch and checks collection against live and trashed references. The PostgreSQL browser test also opens the Storage overview.

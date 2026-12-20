@@ -38,7 +38,7 @@ backup)
     done
     pg psql -XAt -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM files' > "$stage/file-count"
     pg pg_dump -Fc --exclude-table-data=public.sessions --exclude-table-data=public.clients \
-        --exclude-table-data=public.receivers > "$stage/catalog.dump"
+        --exclude-table-data=public.receivers --exclude-table-data=public.peers --exclude-table-data=public.exports --exclude-table-data=public.candidates > "$stage/catalog.dump"
     (cd "$data" && tar -cf - .) >"$stage/data.tar"
     (cd "$mirror" && tar -cf - .) >"$stage/mirror.tar"
     tar -C "$stage" -cf - catalog.dump file-count data.tar mirror.tar |
@@ -61,7 +61,12 @@ restore)
     done
     pg pg_restore --single-transaction --no-owner --no-privileges < "$stage/catalog.dump"
     [[ $(pg psql -XAt -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM files') == "$(cat "$stage/file-count")" ]] || die "File count mismatch"
-    pg psql -XAt -v ON_ERROR_STOP=1 -c 'SELECT DISTINCT digest FROM files' |
+    hashes='SELECT DISTINCT digest FROM files'
+    if [[ -n $(pg psql -XAt -v ON_ERROR_STOP=1 -c "SELECT to_regclass('public.discarded_files')") ]]; then
+        pg psql -XAt -v ON_ERROR_STOP=1 -c 'UPDATE limits SET automatic=0; UPDATE space SET purge=0, sampled=0, collector=0'
+        hashes='SELECT digest FROM files UNION SELECT digest FROM discarded_files'
+    fi
+    pg psql -XAt -v ON_ERROR_STOP=1 -c "$hashes" |
         while IFS= read -r digest; do
             [[ $digest =~ ^[0-9a-f]{64}$ ]] || die "Invalid digest"
             printf '%s  %s\n' "$digest" "$RESTORE_DIR/data/$digest" | sha256sum --check --status

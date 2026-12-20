@@ -17,6 +17,7 @@ async function administration(section) {
   pane.replaceChildren();
   $("crumb").textContent = "Administration";
   $("title").textContent = {
+    storage: "Storage",
     replication: "Replication",
     metrics: "Monitoring",
     backups: "Backups",
@@ -25,6 +26,8 @@ async function administration(section) {
     integrations: "Identity integrations",
   }[section];
   $("hint").textContent = {
+    storage:
+      "Manage package storage, retention and recovery. OCI registry data is managed separately.",
     replication:
       "Copy hosted packages between Uplink servers over HTTPS. Local mirrors are managed in Repositories.",
     metrics: "Service activity, memory use and package downloads.",
@@ -36,6 +39,7 @@ async function administration(section) {
       "Manage external sign-in and API credentials. Only enrolled group members can use optional providers.",
   }[section];
   try {
+    if (section === "storage") return await storagePanel(pane, rev);
     if (section === "replication") return await replicationPanel(pane, rev);
     if (section === "backups") return await backupPanel(pane, rev);
     if (section === "metrics") return await monitoring(pane, rev);

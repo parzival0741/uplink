@@ -39,3 +39,7 @@ Groups, repository and artifact-type grants, LDAPS bind configuration, signed OA
 Delivered online scheduled backups, retention, isolated restore, named policies, virtual OCI reads, hosted Maven and APT layouts, TLS-only chart configuration, claim provisioning, S3 and Azure package adapters, console charts, heat maps and aggregate Prometheus metrics.
 
 Next verify live cloud identities, multi-node failure recovery and automated off-site key escrow. Add registry proxy caching, per-workload TLS identities, explicit per-policy revocation previews, indexed OCI inventory, signed image enforcement, long-term audit export and traces. The wiki task remains open.
+
+## 0.11 storage lifecycle
+
+[Storage](STORAGE.md#managing-storage-in-011) adds quotas, retention previews, protected files, repository recovery, volume warnings and optional collection of queued package blobs. Follow up with registry-aware tag and manifest retention, package-version grouping, external capacity notifications, cloud deletion tests and large-catalog benchmarks.

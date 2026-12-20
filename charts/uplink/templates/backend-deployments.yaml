@@ -79,6 +79,9 @@ spec:
             - {name: UPLINK_PEER_CA, value: /tls/ca.crt}
             {{- end }}
             {{- end }}
+            {{- if and (eq $role "worker") $.Values.collectBlobs }}
+            - {name: UPLINK_COLLECT, value: "1"}
+            {{- end }}
             - name: UPLINK_ROLE
               value: {{ $role }}
             - name: UPLINK_MAX_CONNECTIONS
@@ -145,7 +148,7 @@ spec:
             {{- if ne $role "api" }}
             - name: data
               mountPath: /app/data
-              readOnly: {{ and (eq $role "worker") (not $.Values.replicationSecret) }}
+              readOnly: {{ and (eq $role "worker") (not $.Values.replicationSecret) (not $.Values.collectBlobs) }}
             {{- if eq $role "worker" }}
             - name: mirror
               mountPath: /mirror

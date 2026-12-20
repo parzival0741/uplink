@@ -57,6 +57,6 @@ A tested example is [Fedora 44 Everything for x86_64](https://dl.fedoraproject.o
 
 As an administrator, open **Repositories**, find the remote and choose **Delete remote**. Remove any listed virtual memberships or named policy targets first. Review the number of cached files, type the exact repository name and confirm. A changed configuration or file count requires a fresh review.
 
-This action removes the remote registration, package records, project links, local grants and download key. It leaves the upstream and other repositories untouched. Shared blobs and disk snapshots are retained. A recreated repository uses a separate snapshot identity. This is not disk reclamation. Deleting a hosted or virtual repository is outside this action.
+The remote definition and cached file records move to [Trash](STORAGE.md#managing-storage-in-011). Grants and download keys are revoked. Other repositories and the upstream remain untouched. Recreated repositories use a separate snapshot identity. Use Storage to remove hosted and virtual repositories.
 
 The API uses POST /repos with action delete_remote, a single name in names, confirmation equal to that name, and the current revision, generation and count from GET /sources?repo=NAME. The older action remove only disables local mirroring.

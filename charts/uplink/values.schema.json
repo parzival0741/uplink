@@ -107,6 +107,7 @@
       }
     },
     "privatePeers": {"type":"string"},
+    "collectBlobs":{"type":"boolean"},
     "replicationSecret": {"type":"string"},
     "privateOrigins": {
       "type": "string",

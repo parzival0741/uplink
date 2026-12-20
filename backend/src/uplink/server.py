@@ -30,6 +30,8 @@ from uplink import (
     sources,
     telemetry,
     activity,
+    storage,
+    lifecycle,
     transfers,
     upstream,
 )
@@ -87,6 +89,7 @@ def init():
             + providers.SCHEMA
             + policies.SCHEMA
             + peers.SCHEMA
+            + storage.SCHEMA
             + sources.SCHEMA
             + """
         create table if not exists projects(repo text,path text,project text,primary key(repo,path));
@@ -123,7 +126,16 @@ def configure(names, action, guard=None, kind="generic", options=None):
         elif not db.in_transaction:
             db.execute("begin immediate")
         if action == "delete_remote" and len(names) == 1:
-            sources.delete_remote(db, names[0], options or {})
+            if sources.config(db, names[0])["mode"] != "remote":
+                raise policies.Forbidden
+            storage.lock(db, names[0])
+            lifecycle.archive_repo(db, names[0], options or {})
+            storage.audit(
+                db,
+                getattr(getattr(guard, "__self__", None), "user", "admin"),
+                names[0],
+                "archive",
+            )
         elif action == "create":
             for name in names:
                 created = db.execute(
@@ -316,6 +328,8 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
             return self.reply(True)
         try:
             self.dispatch()
+        except storage.Capacity:
+            self.send_error(507)
         except upstream.Unavailable:
             self.send_error(502)
         except (ConnectionResetError, BrokenPipeError):
@@ -349,6 +363,7 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
             "/backups.js",
             "/monitoring.js",
             "/replication.js",
+            "/storage.js",
             "/manage.js",
             "/admin.js",
             "/index.css",
@@ -457,6 +472,7 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
                 "/rules",
                 "/metrics",
                 "/replication",
+                "/storage",
                 "/backups",
             )
             or self.command == "POST"
@@ -508,6 +524,7 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
             "/integrations",
             "/rules",
             "/replication",
+            "/storage",
             "/backups",
         ):
             if length > 65536 or self.headers.get("Content-Type") != "application/json":
@@ -515,9 +532,15 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length))
             if not isinstance(body, dict):
                 raise ValueError
+            if url.path == "/storage":
+                with closing(connect()) as db, db:
+                    self.guard(db)
+                    result = lifecycle.change(db, body, self.user)
+                return self.reply(result)
             if url.path == "/replication":
                 with closing(connect()) as db, db:
                     self.guard(db)
+                    lifecycle.serialize(db)
                     result = peers.update(db, body)
                 return self.reply(result)
             if url.path in ("/rules", "/backups"):
@@ -561,6 +584,8 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
             return self.reply(True)
         with closing(connect()) as db:
             if self.command == "GET":
+                if url.path == "/storage":
+                    return self.reply(lifecycle.state(db, query))
                 if url.path == "/replication":
                     return self.reply(peers.listing(db))
                 if url.path == "/rules":
@@ -613,8 +638,8 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
                 if url.path == "/sources":
                     name = query["repo"][0]
                     cfg = sources.config(db, name)
-                    if cfg["mode"] == "remote":
-                        cfg.update(sources.dependencies(db, name))
+                    cfg.update(sources.dependencies(db, name))
+                    cfg["blockers"] = lifecycle.blockers(db, name)
                     return self.reply(cfg)
                 if url.path == "/policies":
                     return self.reply(policies.describe(db, query["repo"][0]))
@@ -646,6 +671,9 @@ def main():
     init()
     telemetry.start(connect, ROLE)
     if ROLE in ("all", "worker"):
+        threading.Thread(
+            target=lifecycle.worker, args=(connect, ROOT), daemon=True
+        ).start()
         threading.Thread(target=peers.worker, args=(connect, ROOT), daemon=True).start()
     if ROLE == "worker":
         if os.getenv("UPLINK_BACKUP") == "1":
