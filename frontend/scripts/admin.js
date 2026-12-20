@@ -27,7 +27,7 @@ async function administration(section) {
   }[section];
   $("hint").textContent = {
     storage:
-      "Manage package storage, retention and recovery. OCI registry data is managed separately.",
+      "Manage package storage, retention and recovery. Use Registry tags for Docker images and Helm charts.",
     replication:
       "Copy hosted packages between Uplink servers over HTTPS. Local mirrors are managed in Repositories.",
     metrics: "Service activity, memory use and package downloads.",

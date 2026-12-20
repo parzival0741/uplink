@@ -26,6 +26,7 @@ from uplink import (
     peers,
     providers,
     registry,
+    tags,
     sessions,
     sources,
     telemetry,
@@ -90,6 +91,7 @@ def init():
             + policies.SCHEMA
             + peers.SCHEMA
             + storage.SCHEMA
+            + tags.SCHEMA
             + sources.SCHEMA
             + """
         create table if not exists projects(repo text,path text,project text,primary key(repo,path));
@@ -352,7 +354,11 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
 
     def dispatch(self):
         path = urlsplit(self.path).path
-        transfer = path in ("/inventory", "/registry-check") or path.startswith(
+        transfer = path in (
+            "/inventory",
+            "/registry-check",
+            "/registry-tags",
+        ) or path.startswith(
             ("/files/", "/maven/", "/deb/", "/rpm/", "/pypi/", "/receive/")
         )
         if ROLE != "all" and transfer != (ROLE == "transfer"):
@@ -364,6 +370,7 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
             "/monitoring.js",
             "/replication.js",
             "/storage.js",
+            "/tags.js",
             "/manage.js",
             "/admin.js",
             "/index.css",
@@ -382,6 +389,26 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
             with closing(connect()) as db:
                 try:
                     self.user = user[0]
+                    if self.headers.get("X-Registry-List") == "1":
+                        if self.headers.get("X-Registry-Method") != "GET":
+                            raise policies.Forbidden
+                        try:
+                            obj, link = tags.listing(
+                                db, ROOT, self.headers.get("X-Registry-Path", ""), *user
+                            )
+                        except LookupError:
+                            return self.send_error(404)
+                        data = json.dumps(obj).encode()
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/json")
+                        self.send_header(
+                            "Docker-Distribution-Api-Version", "registry/2.0"
+                        )
+                        self.send_header("Content-Length", str(len(data)))
+                        if link:
+                            self.send_header("Link", link)
+                        self.end_headers()
+                        return self.wfile.write(data)
                     target = registry.resolve(
                         db,
                         ROOT,
@@ -435,7 +462,7 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
         if (
             LOCAL
             and transfer
-            and path != "/inventory"
+            and path not in ("/inventory", "/registry-tags")
             and self.command in ("GET", "HEAD")
             and not (self.sid or self.token)
         ):
@@ -473,6 +500,7 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
                 "/metrics",
                 "/replication",
                 "/storage",
+                "/registry-tags",
                 "/backups",
             )
             or self.command == "POST"
@@ -496,6 +524,8 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
                             q.get("after", [""])[0],
                         )
                     )
+            if path == "/registry-tags":
+                return self.route()
             if transfer:
                 return transfers.serve(self, connect, ROOT)
             self.route()
@@ -525,6 +555,7 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
             "/rules",
             "/replication",
             "/storage",
+            "/registry-tags",
             "/backups",
         ):
             if length > 65536 or self.headers.get("Content-Type") != "application/json":
@@ -532,6 +563,11 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length))
             if not isinstance(body, dict):
                 raise ValueError
+            if url.path == "/registry-tags":
+                with closing(connect()) as db, db:
+                    self.guard(db)
+                    result = tags.change(db, ROOT, body, self.user)
+                return self.reply(result)
             if url.path == "/storage":
                 with closing(connect()) as db, db:
                     self.guard(db)
@@ -584,6 +620,8 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
             return self.reply(True)
         with closing(connect()) as db:
             if self.command == "GET":
+                if url.path == "/registry-tags":
+                    return self.reply(tags.state(db, ROOT, query))
                 if url.path == "/storage":
                     return self.reply(lifecycle.state(db, query))
                 if url.path == "/replication":

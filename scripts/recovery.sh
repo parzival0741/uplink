@@ -61,6 +61,9 @@ restore)
     done
     pg pg_restore --single-transaction --no-owner --no-privileges < "$stage/catalog.dump"
     [[ $(pg psql -XAt -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM files') == "$(cat "$stage/file-count")" ]] || die "File count mismatch"
+    if [[ -n $(pg psql -XAt -v ON_ERROR_STOP=1 -c "SELECT to_regclass('public.tag_rules')") ]]; then
+        pg psql -XAt -v ON_ERROR_STOP=1 -c 'UPDATE tag_rules SET automatic=0'
+    fi
     hashes='SELECT DISTINCT digest FROM files'
     if [[ -n $(pg psql -XAt -v ON_ERROR_STOP=1 -c "SELECT to_regclass('public.discarded_files')") ]]; then
         pg psql -XAt -v ON_ERROR_STOP=1 -c 'UPDATE limits SET automatic=0; UPDATE space SET purge=0, sampled=0, collector=0'

@@ -377,6 +377,9 @@ def tick(connect, root):
             ).fetchone():
                 finish(db, uid, False, "worker")
     storage.collect(connect, root)
+    from uplink import tags
+
+    tags.tick(connect, root)
     return count
 
 

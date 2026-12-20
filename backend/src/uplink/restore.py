@@ -143,6 +143,8 @@ def restore(source, data, mirror):
         for table in ("sessions", "receivers", "clients"):
             if db.execute(f"select 1 from {table} limit 1").fetchone():
                 raise ValueError("Unexpected live credentials")
+        if db.execute("select to_regclass('public.tag_rules')").fetchone()[0]:
+            db.execute("update tag_rules set automatic=0")
         if actual:
             db.execute("update limits set automatic=0")
             db.execute("update space set purge=0,sampled=0,collector=0")

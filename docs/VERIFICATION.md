@@ -106,3 +106,20 @@ Upgraded an isolated k0s namespace with PostgreSQL and the filesystem provider. 
 Enabled collection only in the isolated namespace. Advanced the queue timestamp for the test digest to simulate the one-hour delay. After the first collection pass the second repository still served identical bytes. After its final purge and a second accelerated pass, the file disappeared from disk. No live S3 or Azure deletion was tested.
 
 Local regression checks passed 28 unit and HTTP tests, three chart tests, strict Helm lint and the Chromium session suite. The offline clients retrieved two RPMs and two wheels and checked their hashes. Earlier sustained load measurements above apply to the versions identified there.
+
+## OCI tag controls on 0.12.0
+
+An isolated k0s release with TLS 1.3, PostgreSQL and two gateway replicas hosted Uplink Helm charts 0.10.0, 0.11.0 and 0.12.0. Chromium saved a keep-two policy, previewed exactly 0.10.0, retired it and protected 0.12.0. Hosted and virtual tag listings omitted the retired name.
+
+| Check | Observed |
+|---|---|
+| GET and HEAD for retired 0.10.0 by name through both repositories | 403, expected denial |
+| Manifest GET by the retired version's digest through both repositories | 200 |
+| Manifest GET by protected 0.12.0 through both repositories | 200 |
+| Manifest PUT to retired and protected names | 403, expected denial |
+| Helm pull of protected and restored charts through the virtual repository | Both archives matched the original files byte for byte |
+| k0s containerd push of a Docker image to another namespace | Initial mount proposal failed with 403. After implementing the full-upload fallback, the push succeeded |
+| containerd pull and run through the virtual repository | Printed uplink-runtime-ok |
+| Protect, unprotect, retire and restore the container tag | The native virtual tag list hid and restored the name |
+
+The Helm client initially tried HTTP for a loopback address. Using the certificate's DNS name inside the VM allowed verified TLS. The container runtime test used containerd. Docker Engine and Podman were not rerun for this version. No physical registry reclamation or multi-node testing was performed. Local regression checks passed 34 unit and HTTP tests, three chart tests, strict Helm lint and the Chromium session suite.

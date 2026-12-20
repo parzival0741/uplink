@@ -43,3 +43,7 @@ Next verify live cloud identities, multi-node failure recovery and automated off
 ## 0.11 storage lifecycle
 
 [Storage](STORAGE.md#managing-storage-in-011) adds quotas, retention previews, protected files, repository recovery, volume warnings and optional collection of queued package blobs. Follow up with registry-aware tag and manifest retention, package-version grouping, external capacity notifications, cloud deletion tests and large-catalog benchmarks.
+
+## 0.12 registry tags
+
+Delivered [OCI tag protection and recovery](OCI.md#tag-lifecycle), per-image retirement rules, merged virtual tag listing and a full-upload fallback for container clients. Next evaluate indexed inventory, manifest reachability including multi-platform and signed artifacts, and a coordinated registry garbage collection maintenance window. Keep automatic physical deletion disabled until restore drills verify every reference type.

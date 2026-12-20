@@ -3,7 +3,7 @@
 import re
 from urllib.parse import parse_qs, urlsplit
 
-from uplink import policies
+from uplink import policies, tags
 
 
 def authorize(db, method, request, user, role):
@@ -37,11 +37,13 @@ def authorize(db, method, request, user, role):
         raise policies.Forbidden
 
 
-def inventory(root, repo, search, after):
+def inventory(root, repo, search, after, status=None):
     base = root / "registry" / "docker" / "registry" / "v2" / "repositories" / repo
     result = []
     for link in base.glob("**/_manifests/tags/*/current/link"):
         path = str(link.parents[4].relative_to(base)) + ":" + link.parents[1].name
+        if status and status.get(tuple(path.rsplit(":", 1)), ("", ""))[1] == "retired":
+            continue
         if path <= after or search not in path:
             continue
         try:
@@ -56,14 +58,27 @@ def resolve(db, root, method, request, user, role):
     """Resolve read-only virtual image names by ordered membership; never relay a write."""
     from uplink import sources
 
-    authorize(db, method, request, user, role)
-    path = urlsplit(request).path
+    uri = urlsplit(request)
+    path = uri.path
+    # A client proposing a cross-repository mount can still upload all bytes.
+    # Never send the source name or digest to Distribution for this operation.
+    fallback = False
+    if method == "POST" and path.endswith("/blobs/uploads/"):
+        params = parse_qs(uri.query, keep_blank_values=True)
+        fallback = (
+            set(params) == {"mount", "from"}
+            and len(params["mount"]) == len(params["from"]) == 1
+            and bool(tags.DIGEST.fullmatch(params["mount"][0]))
+            and bool(params["from"][0])
+        )
+    authorize(db, method, path if fallback else request, user, role)
     if path == "/v2/":
         return ""
     repo, relative = path[4:].split("/", 1)
     cfg = sources.config(db, repo)
     if cfg["mode"] != "virtual":
-        return ""
+        tags.check(db, root, repo, relative, method)
+        return path if fallback else ""
     if method not in ("HEAD", "GET"):
         raise policies.Forbidden
     for member in cfg["members"]:
@@ -87,6 +102,7 @@ def resolve(db, root, method, request, user, role):
         else:
             raise policies.Forbidden
         if target.exists():
+            tags.check(db, root, member, relative, method)
             return "/v2/" + member + "/" + relative
     return ""
 
@@ -96,8 +112,14 @@ def browse(db, root, repo, user, role, search, after):
 
     cfg = sources.config(db, repo)
     rows = {}
+    masked = set()
     for member in cfg["members"] if cfg["mode"] == "virtual" else [repo]:
         policies.check(db, member, user, role)
-        for item in inventory(root, member, search, after):
-            rows.setdefault(item[0], item)
+        status = tags.marks(db, member)
+        for (image, tag), (_, mark) in status.items():
+            if mark == "retired":
+                masked.add(image + ":" + tag)
+        for item in inventory(root, member, search, after, status):
+            if item[0] not in masked:
+                rows.setdefault(item[0], item)
     return [rows[key] for key in sorted(rows)[:101]]

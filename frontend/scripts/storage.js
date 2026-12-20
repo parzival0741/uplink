@@ -539,7 +539,13 @@ async function storagePanel(pane, rev) {
   const data = await api("/storage?" + params);
   if (rev !== version) return;
   const nav = el("div", "", "metricbar");
-  for (const label of ["Overview", "Repository", "Trash", "History"]) {
+  for (const label of [
+    "Overview",
+    "Repository",
+    "Registry tags",
+    "Trash",
+    "History",
+  ]) {
     const btn = action(
       label,
       () => {
@@ -559,6 +565,7 @@ async function storagePanel(pane, rev) {
   }
   nav.append(el("span"), action("Refresh", load));
   pane.append(nav);
+  if (tab === "Registry tags") return await tagPanel(pane, rev);
   if (tab === "Trash") return trashPanel(pane, data);
   if (tab === "History") {
     pane.append(

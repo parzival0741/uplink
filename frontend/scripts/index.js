@@ -266,7 +266,9 @@ async function load() {
             ? [
                 ...(kind !== "oci"
                   ? [action("Storage", () => openStorage(name))]
-                  : []),
+                  : mode === "hosted"
+                    ? [action("Tags", () => openTags(name))]
+                    : []),
                 ...(mode === "remote"
                   ? [
                       action(

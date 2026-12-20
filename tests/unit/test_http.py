@@ -15,6 +15,7 @@ from uplink import http_policy, sessions
 from uplink import server as app
 
 PUBLIC = (
+    "/tags.js",
     "/storage.js",
     "/replication.js",
     "/policy-editor.js",
@@ -33,6 +34,7 @@ PUBLIC = (
 )
 ADMIN = (
     "/storage",
+    "/registry-tags",
     "/replication",
     "/backups",
     "/metrics",
@@ -54,6 +56,7 @@ READ = (
 )
 WRITE = (
     "/storage",
+    "/registry-tags",
     "/replication",
     "/backups",
     "/rules",

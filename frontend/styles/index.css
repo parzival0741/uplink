@@ -603,3 +603,8 @@ aside .logo {
 dialog:has(#previewFiles) {
   width: min(780px, 94vw);
 }
+.tagOps {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
