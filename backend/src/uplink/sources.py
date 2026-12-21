@@ -32,11 +32,7 @@ def save(db, repo, kind, body, new):
     mode = body.get("mode", "hosted")
     members = []
     url = ""
-    if (
-        mode != "hosted"
-        and kind not in ("rpm", "pypi")
-        and not (kind == "oci" and mode == "virtual")
-    ):
+    if mode != "hosted" and kind not in ("rpm", "pypi") and kind != "oci":
         raise ValueError
     if mode == "virtual":
         members = body["members"]
@@ -58,6 +54,10 @@ def save(db, repo, kind, body, new):
             raise ValueError
         url = body["origin"].strip().rstrip("/") + "/"
         upstream.validate(url)
+        if kind == "oci":
+            from uplink.oci_upstream import origin
+
+            origin(url)
     elif mode != "hosted":
         raise ValueError
     offline = body.get("offline", False)

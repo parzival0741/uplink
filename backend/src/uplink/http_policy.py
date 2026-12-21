@@ -38,7 +38,7 @@ ROUTES = {
     "/sources": "GET",
     "/artifacts": "GET",
     "/inventory": "GET",
-    "/registry-check": "GET",
+    "/registry-check": "GET HEAD",
 }
 PREFIXES = {
     "/deb/": "GET HEAD",

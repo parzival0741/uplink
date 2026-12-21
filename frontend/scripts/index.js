@@ -264,7 +264,7 @@ async function load() {
           el("button", "Browse →", "link", open),
           ...(admin
             ? [
-                ...(kind !== "oci"
+                ...(kind !== "oci" || mode === "remote"
                   ? [action("Storage", () => openStorage(name))]
                   : mode === "hosted"
                     ? [action("Tags", () => openTags(name))]
@@ -560,17 +560,17 @@ function create(config = null, name = "", kind = "generic") {
   function sync() {
     const generic = ["generic", "maven", "deb"].includes($("kind").value);
     const docker = $("kind").value === "oci";
-    $("mode").querySelector("[value=remote]").disabled = docker;
-    if (generic || (docker && $("mode").value === "remote"))
-      $("mode").value = "hosted";
+
+    if (generic) $("mode").value = "hosted";
     $("mode").disabled = generic || editing;
     const mode = $("mode").value;
     for (const id of ["remote", "virtual"]) $(id).hidden = id !== mode;
     candidates();
     $("origin").required = mode === "remote";
     $("members").required = mode === "virtual";
-    $("example").textContent =
-      $("kind").value === "pypi"
+    $("example").textContent = docker
+      ? "HTTPS registry root or namespace, e.g. https://registry-1.docker.io/library/ · Anonymous pulls only. Cached tags refresh after five minutes."
+      : $("kind").value === "pypi"
         ? "Use the Simple index root, e.g. https://pypi.org/simple/"
         : "Use a repository root containing repodata/repomd.xml.";
     $("note").textContent = editing

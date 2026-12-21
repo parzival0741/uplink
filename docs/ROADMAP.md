@@ -47,3 +47,7 @@ Next verify live cloud identities, multi-node failure recovery and automated off
 ## 0.12 registry tags
 
 Delivered [OCI tag protection and recovery](OCI.md#tag-lifecycle), per-image retirement rules, merged virtual tag listing and a full-upload fallback for container clients. Next evaluate indexed inventory, manifest reachability including multi-platform and signed artifacts, and a coordinated registry garbage collection maintenance window. Keep automatic physical deletion disabled until restore drills verify every reference type.
+
+## 0.13 remote OCI cache
+
+[Remote Docker and Helm pulls](OCI.md#remote-oci-cache) now use the package blob store. Next address indexed hosted tag inventory and read-only dependency inspection. Private registry credentials and proactive cache priming remain open.

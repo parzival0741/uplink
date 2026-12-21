@@ -76,6 +76,10 @@ def resolve(db, root, method, request, user, role):
         return ""
     repo, relative = path[4:].split("/", 1)
     cfg = sources.config(db, repo)
+    if cfg["mode"] == "remote":
+        if method not in ("GET", "HEAD"):
+            raise policies.Forbidden
+        return "cache"
     if cfg["mode"] != "virtual":
         tags.check(db, root, repo, relative, method)
         return path if fallback else ""
@@ -84,7 +88,11 @@ def resolve(db, root, method, request, user, role):
     for member in cfg["members"]:
         policies.check(db, member, user, role)
     base = root / "registry/docker/registry/v2/repositories"
+    remote = False
     for member in cfg["members"]:
+        if sources.config(db, member)["mode"] == "remote":
+            remote = True
+            continue
         folder = base / member
         if "/manifests/" in relative:
             image, ref = relative.rsplit("/manifests/", 1)
@@ -104,7 +112,7 @@ def resolve(db, root, method, request, user, role):
         if target.exists():
             tags.check(db, root, member, relative, method)
             return "/v2/" + member + "/" + relative
-    return ""
+    return "cache" if remote else ""
 
 
 def browse(db, root, repo, user, role, search, after):
@@ -113,8 +121,18 @@ def browse(db, root, repo, user, role, search, after):
     cfg = sources.config(db, repo)
     rows = {}
     masked = set()
-    for member in cfg["members"] if cfg["mode"] == "virtual" else [repo]:
+    from uplink import oci_cache
+
+    members = cfg["members"] if cfg["mode"] == "virtual" else [repo]
+    for member in sorted(
+        members, key=lambda m: sources.config(db, m)["mode"] == "remote"
+    ):
         policies.check(db, member, user, role)
+        if sources.config(db, member)["mode"] == "remote":
+            for item in oci_cache.inventory(db, member, search, after)[:101]:
+                if item[0] not in masked:
+                    rows.setdefault(item[0], item)
+            continue
         status = tags.marks(db, member)
         for (image, tag), (_, mark) in status.items():
             if mark == "retired":

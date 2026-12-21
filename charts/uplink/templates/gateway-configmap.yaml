@@ -7,7 +7,21 @@ data:
   default.conf: |
     limit_req_zone $binary_remote_addr zone=login:1m rate=10r/m;
     {{- if .Values.oci.enabled }}
+    upstream uplink_oci_cache { server {{ $name }}-transfer:8080; }
+    map $registry_target $registry_host {
+      cache uplink_oci_cache;
+      default 127.0.0.1:5000;
+    }
+    map $registry_target $registry_tls {
+      cache {{ $name }}-transfer;
+      default localhost;
+    }
+    map $registry_target $cache_auth {
+      cache $http_authorization;
+      default "";
+    }
     map $registry_target $registry_uri {
+      cache /registry-check;
       "" $request_uri;
       default $registry_target;
     }
@@ -43,6 +57,7 @@ data:
       location = /registry-check { return 404; }
       {{- if .Values.oci.enabled }}
       location ~ ^/v2/.+/tags/list$ {
+        proxy_set_header X-Registry-Cache 0;
         proxy_set_header X-Registry-List 1;
         proxy_set_header X-Registry-Method $request_method;
         proxy_set_header X-Registry-Path $request_uri;
@@ -50,18 +65,23 @@ data:
         proxy_pass http{{ if .Values.tls.enabled }}s{{ end }}://{{ $name }}-transfer:8080;
       }
       location /v2/ {
+        proxy_read_timeout 600s;
         set $registry_method $request_method;
         auth_request /_uplink_registry;
-        proxy_set_header Authorization "";
+        proxy_set_header Authorization $cache_auth;
+        proxy_set_header X-Registry-Path $request_uri;
+        proxy_set_header X-Registry-Cache 1;
+        proxy_set_header X-Registry-Method $registry_method;
         proxy_set_header Cookie "";
         proxy_set_header Host $http_host;
         auth_request_set $registry_target $upstream_http_x_registry_target;
-        proxy_ssl_name localhost;
-        proxy_pass http{{ if .Values.tls.enabled }}s{{ end }}://127.0.0.1:5000$registry_uri;
+        proxy_ssl_name $registry_tls;
+        proxy_pass http{{ if .Values.tls.enabled }}s{{ end }}://$registry_host$registry_uri;
       }
       location = /_uplink_registry {
         internal;
         proxy_method GET;
+        proxy_set_header X-Registry-Cache 0;
         proxy_set_header X-Registry-List 0;
         proxy_pass_request_body off;
         proxy_set_header Content-Length "";

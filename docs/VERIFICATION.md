@@ -123,3 +123,9 @@ An isolated k0s release with TLS 1.3, PostgreSQL and two gateway replicas hosted
 | Protect, unprotect, retire and restore the container tag | The native virtual tag list hid and restored the name |
 
 The Helm client initially tried HTTP for a loopback address. Using the certificate's DNS name inside the VM allowed verified TLS. The container runtime test used containerd. Docker Engine and Podman were not rerun for this version. No physical registry reclamation or multi-node testing was performed. Local regression checks passed 34 unit and HTTP tests, three chart tests, strict Helm lint and the Chromium session suite.
+
+## Remote OCI cache on 0.13.0
+
+Chromium created an OCI remote and virtual repository on an isolated TLS k0s deployment. A separate HTTPS fixture served a Helm chart and a runnable OCI image. Initial fixture metadata lacked Helm's manifest content type and Uplink rejected it with 502. The corrected fixture supplied the OCI media type. Containerd reused existing local layers on the first pull, and a direct offline check timed out for an uncached config. Explicitly requested all descriptors, then stopped the upstream pod again.
+
+All eight requests through the virtual repository matched the source bytes offline. They covered two manifests by tag and digest, both configs and both payloads. Helm pulled the original chart byte for byte. Containerd pulled and executed the image. The upstream fixture rejected any client Authorization header. This exercise did not test live Docker Hub, private credentials or every platform of a multi-architecture image.

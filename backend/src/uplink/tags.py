@@ -77,8 +77,20 @@ def listing(db, root, request, user, role):
     seen = set()
     visible = set()
     found = False
-    for member in cfg["members"] if cfg["mode"] == "virtual" else [repo]:
+    from uplink import oci_cache
+
+    members = cfg["members"] if cfg["mode"] == "virtual" else [repo]
+    for member in sorted(
+        members, key=lambda m: sources.config(db, m)["mode"] == "remote"
+    ):
         policies.check(db, member, user, role)
+        if sources.config(db, member)["mode"] == "remote":
+            for key, _, _ in oci_cache.inventory(db, member):
+                img, tag = key.rsplit(":", 1)
+                if img == image and tag not in seen:
+                    visible.add(tag)
+                    found = True
+            continue
         folder = base(root, member) / image / "_manifests/tags"
         if not folder.is_dir():
             continue

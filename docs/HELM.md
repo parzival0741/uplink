@@ -23,9 +23,9 @@ Run from a checkout with Docker, Make, kubectl and Helm. Set REGISTRY to a regis
 export REGISTRY=registry.example.org/team
 make push REGISTRY="$REGISTRY"
 make package
-helm upgrade --install uplink ./uplink-0.12.0.tgz \
-  --set-string image="$REGISTRY/uplink:0.12.0" \
-  --set-string webImage="$REGISTRY/uplink-web:0.12.0" --wait
+helm upgrade --install uplink ./uplink-0.13.0.tgz \
+  --set-string image="$REGISTRY/uplink:0.13.0" \
+  --set-string webImage="$REGISTRY/uplink-web:0.13.0" --wait
 kubectl port-forward service/uplink-web 8080:8080
 ```
 
@@ -34,7 +34,7 @@ For loopback-only HTTP testing set `--set auth.secureCookie=false` on the initia
 Scale only the transfer tier with the same chart version.
 
 ```bash
-helm upgrade uplink ./uplink-0.12.0.tgz --reuse-values --set replicas.transfer=8 --wait
+helm upgrade uplink ./uplink-0.13.0.tgz --reuse-values --set replicas.transfer=8 --wait
 kubectl get deployments
 ```
 

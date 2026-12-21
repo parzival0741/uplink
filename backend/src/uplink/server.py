@@ -389,6 +389,17 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
             with closing(connect()) as db:
                 try:
                     self.user = user[0]
+                    if self.headers.get("X-Registry-Cache") == "1":
+                        from uplink import oci_cache
+
+                        return oci_cache.serve(
+                            self,
+                            db,
+                            ROOT,
+                            self.headers.get("X-Registry-Path", ""),
+                            self.command,
+                            user,
+                        )
                     if self.headers.get("X-Registry-List") == "1":
                         if self.headers.get("X-Registry-Method") != "GET":
                             raise policies.Forbidden

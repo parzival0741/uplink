@@ -25,14 +25,14 @@ sequenceDiagram
 
 ## Enable on Kubernetes
 
-Install the [0.12 chart](../README.md) with the usual database, storage and application secret. The registry is off by default. Provision a random shared HTTP secret once in the release namespace, preferably via your secret manager. The example uses the current namespace. Keep the same value across web replicas and upgrades. Use TLS on the registry host.
+Install the [0.13 chart](../README.md) with the usual database, storage and application secret. The registry is off by default. Provision a random shared HTTP secret once in the release namespace, preferably via your secret manager. The example uses the current namespace. Keep the same value across web replicas and upgrades. Use TLS on the registry host.
 
 ```bash
 openssl rand -hex 32 | kubectl create secret generic uplink-registry --from-file=secret=/dev/stdin
 helm upgrade uplink ./charts/uplink --reuse-values --set oci.enabled=true --wait
 ```
 
-The upgrade example assumes a 0.12 release. When upgrading from an earlier chart, supply the full values file including updated image tags and the new OCI settings. The service uses the registry subdirectory on the artifact PVC. Encrypt and back up the entire volume and catalog. Only expose the gateway.
+The upgrade example assumes a 0.13 release. When upgrading from an earlier chart, supply the full values file including updated image tags and the new OCI settings. The service uses the registry subdirectory on the artifact PVC. Encrypt and back up the entire volume and catalog. Only expose the gateway.
 
 ## Publish and consume
 
@@ -47,15 +47,15 @@ docker pull "$HOST/containers/myapp:1.0"
 
 helm registry login "$HOST"
 helm package charts/uplink
-helm push uplink-0.12.0.tgz "oci://$HOST/containers"
-helm pull "oci://$HOST/containers/uplink" --version 0.12.0
+helm push uplink-0.13.0.tgz "oci://$HOST/containers"
+helm pull "oci://$HOST/containers/uplink" --version 0.13.0
 ```
 
 Open containers in **Repositories** to inspect the tags, digests and client references. Use native clients for transfers. [Helm derives the chart name and version from the package](https://helm.sh/docs/topics/registries/). See [Distribution settings](https://distribution.github.io/distribution/about/configuration/) for storage and HTTP details.
 
 ## Preview limits
 
-Local Basic authentication is the tested client flow. No registry token broker, global catalog, physical deletion, cross-repository mounts, remote proxying or Uplink mirror replication yet. A standard mount proposal with a SHA-256 digest and source starts a fresh upload. The gateway discards both parameters and never shares source bytes. The GUI scans Distribution tag links on the filesystem. Large inventories need an indexed catalog. Registry capacity currently scales with web replicas. The Python process alone cannot serve registry traffic.
+Local Basic authentication is the tested client flow. No registry token broker, global catalog, physical deletion, cross-repository mounts or Uplink mirror replication yet. A standard mount proposal with a SHA-256 digest and source starts a fresh upload. The gateway discards both parameters and never shares source bytes. The GUI scans Distribution tag links on the filesystem. Large inventories need an indexed catalog. Registry capacity currently scales with web replicas. The Python process alone cannot serve registry traffic.
 
 ## Virtual reads
 
@@ -65,7 +65,7 @@ Choose OCI and Virtual in the creation form. Add hosted namespaces in resolution
 podman login registry.example.org
 podman pull registry.example.org/prod-docker/demo:1
 helm registry login registry.example.org
-helm pull oci://registry.example.org/prod-docker/uplink --version 0.12.0
+helm pull oci://registry.example.org/prod-docker/uplink --version 0.13.0
 ```
 
 Uplink resolves a manifest tag or digest and individual blobs to the first matching member. The console merges the tag inventory by name. The native tags/list endpoint merges visible tags and paginates up to 1,000 names per response. Deletion and writes through a virtual namespace are denied. See the [scanner policy example](ACCESS.md) and [client test results](VERIFICATION.md).
@@ -100,3 +100,26 @@ stateDiagram-v2
 ```
 
 For automation, GET /registry-tags accepts repo, q, mark and offset. POST /registry-tags accepts settings, preview, apply, protect, unprotect, retire and restore. Supply the policy revision on edits, preview token on apply and image, tag and observed digest on individual changes. See [test cases](../tests/unit/test_tags.py).
+
+## Remote OCI cache
+
+Enable OCI in Helm. In **Repositories → Create repositories** choose **OCI · Docker / Helm** and **Remote**. Enter the HTTPS host root or a namespace prefix. Omit the v2 path and trailing image name. For example, a remote called public with origin https://registry-1.docker.io/library/ maps public/alpine to library/alpine. Upstream access is anonymous. The fetcher supports anonymous Bearer challenges from the same host or the Docker Hub token service. It never forwards user credentials. Private addresses require explicit host and port entries in privateOrigins and a trusted TLS certificate. Restrict egress to approved publishers and blob CDNs.
+
+Create a virtual OCI namespace called combined and select the hosted and remote members. Grant readers access to combined and each member. Hosted content wins before remote lookups. A retired hosted tag blocks fallback. Push only to hosted namespaces. A missing upstream object can fall through on 404. Other upstream failures fail the request unless a previous tag can be served on a transport or server failure.
+
+```mermaid
+flowchart TD
+  C[Authenticated pull] --> G[Check repository and member permissions]
+  G --> H{Hosted match?}
+  H -->|Yes| D[Distribution and tag policy]
+  H -->|No| R{Fresh or cache only?}
+  R -->|Cached| B[Package blob store]
+  R -->|Online miss| U[HTTPS upstream]
+  U --> V[Validate manifest or SHA-256 and quota]
+  V --> B
+  R -->|Offline miss| N[404]
+```
+
+Pull by a known tag or SHA-256 digest. Uplink caches each requested manifest, config and layer independently. A tag is rechecked after five minutes. The native tag list and console show locally cached tags only. A tag in the list does not guarantee all platforms and layers are present. Prime each required platform from a clean client and verify all referenced blobs before switching **Settings → Cache only**. A warm client can skip fetching layers.
+
+Review cache decisions under **Monitoring → Logs**. Use Storage for remote cache quotas, idle retention and Trash. Removing a single layer can make an offline image incomplete. Hosted registry protections and remote cache retention are independent. The cache does not implement private upstream credentials, byte-range resumption, signature enforcement or proactive synchronization.

@@ -169,6 +169,7 @@ class EndpointTests(unittest.TestCase):
             self.check("GET", url, 303 if url in ("/", "/console") else 200)
         for url in set(ADMIN + READ + PACKAGE + ("/registry-check",)):
             self.check("GET", url, 401)
+        self.check("HEAD", "/registry-check", 401)
         for url in PACKAGE:
             self.check("HEAD", url, 401)
         for url in WRITE + ("/logout",):

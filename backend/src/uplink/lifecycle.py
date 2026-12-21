@@ -16,7 +16,7 @@ def repo_info(db, repo):
     ).fetchone()
     if not row:
         raise LookupError
-    if row[0] == "oci":
+    if row[0] == "oci" and row[1] != "remote":
         raise policies.Forbidden
     return row
 
@@ -25,7 +25,7 @@ def state(db, query):
     repo = query.get("repo", [""])[0]
     overview = db.execute("""select s.repo,kind,mode,count(f.path),cast(coalesce(sum(l.bytes),0) as bigint),count(f.path)-count(l.bytes),coalesce(max(q.quota),0)
         from sources s join formats using(repo) left join files f using(repo) left join file_life l using(repo,path,digest)
-        left join limits q using(repo) where kind!='oci' group by s.repo,kind,mode order by s.repo""").fetchall()
+        left join limits q using(repo) where (kind!='oci' or mode='remote') group by s.repo,kind,mode order by s.repo""").fetchall()
     space = db.execute(
         "select total,free,sampled,reserve,warning,grace,purge,revision,collector,provider from space"
     ).fetchone()
