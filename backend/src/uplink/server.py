@@ -26,6 +26,7 @@ from uplink import (
     peers,
     providers,
     registry,
+    oci_index,
     tags,
     sessions,
     sources,
@@ -92,6 +93,7 @@ def init():
             + peers.SCHEMA
             + storage.SCHEMA
             + tags.SCHEMA
+            + oci_index.SCHEMA
             + sources.SCHEMA
             + """
         create table if not exists projects(repo text,path text,project text,primary key(repo,path));

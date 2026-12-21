@@ -380,6 +380,9 @@ def tick(connect, root):
     from uplink import tags
 
     tags.tick(connect, root)
+    from uplink import oci_index
+
+    oci_index.tick(connect, root)
     return count
 
 

@@ -1,5 +1,7 @@
 # Remote and virtual package repositories
 
+For Docker images and Helm charts see [remote OCI cache](OCI.md#remote-oci-cache).
+
 Use one client URL per format. A hosted repository accepts internal uploads. A remote repository fetches and caches upstream packages as clients request them. A virtual repository combines repositories of the same format into one read-only view. Existing repositories remain hosted after upgrade.
 
 ## Set up from the console

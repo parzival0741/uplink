@@ -51,3 +51,7 @@ Delivered [OCI tag protection and recovery](OCI.md#tag-lifecycle), per-image ret
 ## 0.13 remote OCI cache
 
 [Remote Docker and Helm pulls](OCI.md#remote-oci-cache) now use the package blob store. Next address indexed hosted tag inventory and read-only dependency inspection. Private registry credentials and proactive cache priming remain open.
+
+## 0.14 inventory and cache inspection
+
+[Inspect](OCI.md#inspecting-registry-storage) shows indexed hosted tag dependencies and shared bytes. Check cache detects missing remote descriptors. Follow up with signed referrers, cloud layer inspection, verified platform priming, multi-node inventory benchmarks and a separately reviewed registry reclamation plan.

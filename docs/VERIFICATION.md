@@ -129,3 +129,11 @@ The Helm client initially tried HTTP for a loopback address. Using the certifica
 Chromium created an OCI remote and virtual repository on an isolated TLS k0s deployment. A separate HTTPS fixture served a Helm chart and a runnable OCI image. Initial fixture metadata lacked Helm's manifest content type and Uplink rejected it with 502. The corrected fixture supplied the OCI media type. Containerd reused existing local layers on the first pull, and a direct offline check timed out for an uncached config. Explicitly requested all descriptors, then stopped the upstream pod again.
 
 All eight requests through the virtual repository matched the source bytes offline. They covered two manifests by tag and digest, both configs and both payloads. Helm pulled the original chart byte for byte. Containerd pulled and executed the image. The upstream fixture rejected any client Authorization header. This exercise did not test live Docker Hub, private credentials or every platform of a multi-architecture image.
+
+## Inventory and offline coverage on 0.14.0
+
+Upgraded the isolated PostgreSQL k0s installation from 0.13 with the HTTPS fixture still stopped. In cache-only mode, all eight virtual registry responses matched the source bytes. Helm retrieved the same chart and containerd ran the image. A browser session reindexed a hosted namespace, opened Inspect and showed four tags referencing the same image layer. Check cache showed the remote tree. Moving its layer to Trash caused inspection to flag the missing layer and a cache-only GET returned 404. After restoring the file all eight byte comparisons passed again.
+
+On the local [synthetic SQLite fixture](../tests/integration/oci_inventory.py), 5,000 tags across 50 images pointed at a single manifest. Reading the first 100 rows took a median 270.8 ms over five live scans and 1.0 ms over 20 indexed reads. Initial indexing took 277.5 ms. These are local function timings excluding HTTP, PostgreSQL, concurrent writes and diverse layer graphs. They do not predict production throughput.
+
+The local regression run passed 42 unit and HTTP tests, three chart tests, strict Helm lint and session browser checks.

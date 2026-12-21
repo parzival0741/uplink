@@ -37,3 +37,5 @@ See [0.9 verification](VERIFICATION.md) for the current build and deployment res
 The lifecycle suite races two writers against one quota, checks stale previews and restore conflicts, exercises protected and immutable files, restores an automatically removed batch and checks collection against live and trashed references. The PostgreSQL browser test also opens the Storage overview.
 
 The registry suite covers protected, retired and restored names, frozen repositories, automatic per-image selection, stale previews, virtual shadowing, paginated tag lists and fallback to full blob uploads. The browser integration opens Registry tags. The HTTP suite checks anonymous, reader, writer and administrator access to /registry-tags.
+
+For OCI cache and inventory coverage run the unit suite with test_oci_cache.py and test_oci_index.py. The optional synthetic timing fixture runs with `PYTHONPATH=backend/src python tests/integration/oci_inventory.py`. It creates temporary directories, uses SQLite, and reports median milliseconds for the first 100 rows before and after indexing.

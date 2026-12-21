@@ -161,18 +161,55 @@ def repositories(db):
     ]
 
 
+def remotes(db):
+    return [
+        r[0]
+        for r in db.execute(
+            "select repo from formats join sources using(repo) where kind='oci' and mode='remote' order by repo"
+        )
+    ]
+
+
 def state(db, root, q):
-    names = repositories(db)
+    from uplink import oci_index, oci_cache
+
+    remote_names = remotes(db)
+    names = repositories(db) + remote_names
     repo = q.get("repo", [names[0] if names else ""])[0]
     if not repo:
         return dict(names=names)
     if repo not in names:
         raise LookupError
-    rows = scan(db, root, repo)
     query = q.get("q", [""])[0].lower()
     offset = int(q.get("offset", [0])[0])
     if offset < 0:
         raise ValueError
+    remote = repo in remote_names
+    sampled = oci_index.sampled(db, repo)
+    if not remote and sampled:
+        return dict(
+            names=names,
+            repo=repo,
+            rule=rule(db, repo),
+            sampled=sampled,
+            remote=False,
+            **oci_index.page(db, repo, query, q.get("mark", ["all"])[0], offset),
+        )
+    if remote:
+        rows = []
+        for key, digest, _ in oci_cache.inventory(db, repo):
+            image, tag = key.rsplit(":", 1)
+            rows.append(
+                dict(
+                    image=image,
+                    tag=tag,
+                    digest="sha256:" + digest,
+                    mark="active",
+                    updated=0,
+                )
+            )
+    else:
+        rows = scan(db, root, repo)
     filtered = [
         r
         for r in rows
@@ -181,6 +218,8 @@ def state(db, root, q):
     ]
     return dict(
         names=names,
+        remote=remote,
+        sampled=sampled,
         repo=repo,
         rule=rule(db, repo),
         counts={
@@ -230,7 +269,17 @@ def mark_tag(db, repo, row, mark):
 
 
 def change(db, root, b, actor):
+    from uplink import oci_index
+
     repo = b["repo"]
+    if b["action"] == "inspect":
+        remote = repo in remotes(db)
+        if not remote and repo not in repositories(db):
+            raise policies.Forbidden
+        return oci_index.inspect(db, root, repo, b, remote)
+    if b["action"] == "reindex":
+        oci_index.refresh(db, root, repo, force=True)
+        return True
     if repo not in repositories(db):
         raise policies.Forbidden
     storage.lock(db, repo)

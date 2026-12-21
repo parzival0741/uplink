@@ -146,7 +146,7 @@ try:
         page.get_by_role("button", name="Edit safeguards").wait_for()
         click("Registry tags")
         page.get_by_text("Create a hosted OCI repository", exact=False).or_(
-            page.get_by_label("Hosted registry")
+            page.get_by_label("OCI repository")
         ).first.wait_for()
         page.click("#metrics")
         page.locator(".chart").first.wait_for()

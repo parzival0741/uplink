@@ -1,6 +1,6 @@
 # Uplink
 
-Apache-2.0 artifact repository and browser console. **0.13 developer preview** serves Python wheels, RPM packages, Maven releases, signed APT snapshots, generic files, OCI images and Helm charts.
+Apache-2.0 artifact repository and browser console. **0.14 developer preview** serves Python wheels, RPM packages, Maven releases, signed APT snapshots, generic files, OCI images and Helm charts.
 
 [Quick start](docs/QUICKSTART.md) · [Documentation](docs/README.md) · [Helm installation](docs/HELM.md) · [Security checks](docs/TESTING.md) · [Backup and restore](docs/BACKUPS.md) · [Roadmap](docs/ROADMAP.md)
 
@@ -22,6 +22,7 @@ Apache-2.0 artifact repository and browser console. **0.13 developer preview** s
 
 - In **Storage**, [manage quotas, preview retention and restore deleted files](docs/STORAGE.md#managing-storage-in-011). For Docker and Helm, open [Registry tags](docs/OCI.md#tag-lifecycle).
 - Combine [remote OCI caches](docs/OCI.md#remote-oci-cache) with hosted images and Helm charts in a virtual repository.
+- [Inspect hosted references and check remote cache coverage](docs/OCI.md#inspecting-registry-storage) under **Storage → Registry tags**.
 - Under **Repositories**, create several names at once, search, or delete a remote, or select across pages for local mirroring. Configure [push and pull](docs/REPLICATION.md) in **Replication**.
 - Open a repository to search paths, expand SHA-256 checksums and download artifacts. **Upload artifact** accepts a destination path and key/value rows such as team = platform and build = 42. Replacing a path overwrites its properties.
 - Under **Users**, administrators can create accounts, reset passwords, change roles and disable logins. Editing requires a new password. Disabling removes the local credentials. The initial admin password comes from the configured secret. After setup the database holds the replacement password verifier.

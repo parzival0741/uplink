@@ -114,40 +114,65 @@ async function tagPanel(pane, rev) {
   tagView.repo = repo;
   const bar = el("div", "", "metricbar"),
     select = el("select");
-  select.setAttribute("aria-label", "Hosted registry");
+  select.setAttribute("aria-label", "OCI repository");
   for (const name of d.names)
     select.add(new Option(name, name, false, name === repo));
   select.onchange = () => openTags(select.value);
-  bar.append(
-    select,
-    el("span"),
-    action("Edit tag policy", () => tagPolicy(repo, rule)),
-    action("Preview retirement", () => tagPreview(repo), "primary"),
-  );
+  bar.append(select, el("span"));
+  if (!d.remote)
+    bar.append(
+      action("Reindex", async () => {
+        try {
+          await api("/registry-tags", { repo, action: "reindex" });
+          load();
+        } catch (e) {
+          message(e.message, true);
+        }
+      }),
+      action("Edit tag policy", () => tagPolicy(repo, rule)),
+      action("Preview retirement", () => tagPreview(repo), "primary"),
+    );
   const card = el("section", "", "admincard");
-  card.append(
-    bar,
-    el(
-      "h2",
-      rule.frozen
-        ? "Existing tags frozen"
-        : rule.automatic
-          ? "Automatic retirement on"
-          : "Manual retirement",
-    ),
-    el(
-      "p",
-      (rule.days ? rule.days + " days old" : "No age limit") +
-        " · " +
-        (rule.keep
-          ? "Keep newest " + rule.keep + " per image"
-          : "No minimum count"),
-    ),
-    el(
-      "small",
-      "Retirement hides a tag and blocks pulls by name. Digest pulls still work. No registry bytes are deleted.",
-    ),
-  );
+  card.append(bar);
+  if (d.remote)
+    card.append(
+      el("h2", "Remote cache"),
+      el(
+        "p",
+        "Check the cached manifests, configurations and layers for each tag. Inspection makes no requests to your upstream.",
+      ),
+    );
+  else
+    card.append(
+      el(
+        "small",
+        d.sampled
+          ? "Indexed " +
+              stamp(d.sampled) +
+              " UTC · Reindex after publishing for immediate results."
+          : "First scan pending. Reindex to inspect references.",
+      ),
+      el(
+        "h2",
+        rule.frozen
+          ? "Existing tags frozen"
+          : rule.automatic
+            ? "Automatic retirement on"
+            : "Manual retirement",
+      ),
+      el(
+        "p",
+        (rule.days ? rule.days + " days old" : "No age limit") +
+          " · " +
+          (rule.keep
+            ? "Keep newest " + rule.keep + " per image"
+            : "No minimum count"),
+      ),
+      el(
+        "small",
+        "Retirement hides a tag and blocks pulls by name. Digest pulls still work. No registry bytes are deleted.",
+      ),
+    );
   pane.append(card);
   const filters = el("div", "", "metricbar");
   for (const [key, label] of [
@@ -156,6 +181,7 @@ async function tagPanel(pane, rev) {
     ["protected", "Protected"],
     ["retired", "Retired"],
   ]) {
+    if (d.remote && key !== "all") continue;
     const button = action(
       label + (key === "all" ? "" : " · " + counts[key]),
       () => {
@@ -201,18 +227,25 @@ async function tagPanel(pane, rev) {
         ),
       );
     }
-    if (r.mark === "retired") add("Restore", "restore");
-    else if (r.mark === "protected") add("Unprotect", "unprotect");
-    else {
-      add("Protect", "protect");
-      if (!rule.frozen) add("Retire", "retire");
+    const inspect = action(d.remote ? "Check cache" : "Inspect", () =>
+      inspectTag(repo, r, d.remote),
+    );
+    inspect.disabled = !d.remote && !d.sampled;
+    ops.append(inspect);
+    if (!d.remote) {
+      if (r.mark === "retired") add("Restore", "restore");
+      else if (r.mark === "protected") add("Unprotect", "unprotect");
+      else {
+        add("Protect", "protect");
+        if (!rule.frozen) add("Retire", "retire");
+      }
     }
     return [
       ref,
       dig,
-      stamp(r.updated),
+      r.updated ? stamp(r.updated) : "—",
       badge(
-        r.mark,
+        d.remote ? "cached" : r.mark,
         r.mark === "retired" ? "amber" : r.mark === "protected" ? "green" : "",
       ),
       ops,
@@ -243,4 +276,82 @@ async function tagPanel(pane, rev) {
       }),
     );
   pane.append(nav);
+}
+
+async function inspectTag(repo, r, remote) {
+  try {
+    const result = await api("/registry-tags", {
+      action: "inspect",
+      repo,
+      image: r.image,
+      tag: r.tag,
+      digest: r.digest,
+    });
+    const box = el("dialog", "", "ociInspect");
+    const close = action("Close", () => box.close());
+    box.onclose = () => box.remove();
+    const title = el("h2", r.image + ":" + r.tag);
+    title.id = "inspectTitle";
+    box.setAttribute("aria-labelledby", title.id);
+    box.append(
+      el(
+        "small",
+        repo + " · " + (remote ? "Cache check" : "Hosted references"),
+      ),
+      title,
+      badge(
+        result.complete
+          ? "All listed objects present"
+          : "Incomplete · review objects",
+        result.complete ? "green" : "amber",
+      ),
+      el(
+        "p",
+        storageSize(result.size) +
+          " present" +
+          (remote
+            ? ""
+            : " · " +
+              storageSize(result.shared) +
+              " shared with other indexed tags"),
+      ),
+      el(
+        "p",
+        remote
+          ? "Checks the cached manifest tree and local file sizes. Verify a real offline pull before cutover."
+          : "Counts include retired tags and all indexed hosted namespaces. Shared bytes are counted once. This is not a disk reclamation estimate.",
+      ),
+    );
+    const rows = result.rows.map((n) => {
+      const code = el("details");
+      code.append(
+        el("summary", n.digest.slice(7, 19) + "…"),
+        el("code", n.digest),
+      );
+      return [
+        n.kind,
+        code,
+        storageSize(n.size),
+        ...(remote ? [] : [String(n.refs)]),
+        badge(n.status, n.status === "present" ? "green" : "amber"),
+      ];
+    });
+    box.append(
+      grid(
+        [
+          "Object",
+          "SHA-256",
+          "Size",
+          ...(remote ? [] : ["Tag refs"]),
+          "Status",
+        ],
+        rows,
+      ),
+      close,
+    );
+    document.body.append(box);
+    box.showModal();
+  } catch (e) {
+    message(e.message, true);
+  }
 }

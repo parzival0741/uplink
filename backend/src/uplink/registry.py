@@ -121,7 +121,7 @@ def browse(db, root, repo, user, role, search, after):
     cfg = sources.config(db, repo)
     rows = {}
     masked = set()
-    from uplink import oci_cache
+    from uplink import oci_cache, oci_index
 
     members = cfg["members"] if cfg["mode"] == "virtual" else [repo]
     for member in sorted(
@@ -137,7 +137,11 @@ def browse(db, root, repo, user, role, search, after):
         for (image, tag), (_, mark) in status.items():
             if mark == "retired":
                 masked.add(image + ":" + tag)
-        for item in inventory(root, member, search, after, status):
+        for item in (
+            oci_index.browse(db, member, search, after)
+            if oci_index.sampled(db, member)
+            else inventory(root, member, search, after, status)
+        ):
             if item[0] not in masked:
                 rows.setdefault(item[0], item)
     return [rows[key] for key in sorted(rows)[:101]]

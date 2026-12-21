@@ -608,3 +608,12 @@ dialog:has(#previewFiles) {
   gap: 6px;
   flex-wrap: wrap;
 }
+dialog.ociInspect {
+  width: min(820px, 94vw);
+  overflow-wrap: anywhere;
+}
+.ociInspect .gridwrap {
+  max-height: 46vh;
+  margin-bottom: 16px;
+  overflow: auto;
+}

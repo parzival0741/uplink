@@ -1,6 +1,6 @@
 # Replace the registry and issuer before installation. Terminate TLS at the edge.
-image: registry.example.org/team/uplink:0.13.0
-webImage: registry.example.org/team/uplink-web:0.13.0
+image: registry.example.org/team/uplink:0.14.0
+webImage: registry.example.org/team/uplink-web:0.14.0
 existingSecret: uplink-config
 auth:
   mode: jwt

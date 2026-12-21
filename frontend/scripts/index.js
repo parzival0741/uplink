@@ -269,6 +269,9 @@ async function load() {
                   : mode === "hosted"
                     ? [action("Tags", () => openTags(name))]
                     : []),
+                ...(mode === "remote" && kind === "oci"
+                  ? [action("Cache", () => openTags(name))]
+                  : []),
                 ...(mode === "remote"
                   ? [
                       action(
