@@ -22,13 +22,23 @@ jobs:
           --health-cmd pg_isready --health-interval 5s
           --health-timeout 5s --health-retries 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        with:
-          python-version: "3.13"
+      # Owner-only Actions policy. Fetch the exact event (including PR merge
+      # commits) from this public repository without saving any credentials.
+      - name: Fetch and verify event commit
+        run: |
+          set -euo pipefail
+          git init -q
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git fetch --no-recurse-submodules --no-tags origin "$GITHUB_SHA" '+refs/heads/*:refs/remotes/origin/*'
+          git checkout --detach --quiet "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Select runner Python 3.13
+        run: |
+          set -euo pipefail
+          python_bin=$(find "$RUNNER_TOOL_CACHE/Python" -path '*/3.13.*/x64/bin/python3.13' | sort -V | tail -1)
+          test -x "$python_bin" || { echo "::error::Missing Python 3.13 on the runner"; exit 1; }
+          "$python_bin" -m venv "$RUNNER_TEMP/checks"
+          echo "$RUNNER_TEMP/checks/bin" >> "$GITHUB_PATH"
       - name: Install security tools
         run: |
           set -euo pipefail
@@ -39,11 +49,10 @@ jobs:
           curl -fsSL --retry 3 https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o scan.tar.gz
           echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  scan.tar.gz' | sha256sum -c -
           tar -xzf scan.tar.gz -C bin gitleaks
-          ln -s "$tools/bin/gitleaks" "$RUNNER_TEMP/gitleaks"
-          ln -s "$tools/bin/pip-audit" "$RUNNER_TEMP/pip-audit"
-          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-          python -m venv "$RUNNER_TEMP/checks"
-          echo "$RUNNER_TEMP/checks/bin" >> "$GITHUB_PATH"
+          mkdir "$tools/commands"
+          ln -s "$tools/bin/gitleaks" "$tools/commands/gitleaks"
+          ln -s "$tools/bin/pip-audit" "$tools/commands/pip-audit"
+          echo "$tools/commands" >> "$GITHUB_PATH"
       - name: Install test dependencies
         run: |
           python -m pip install --upgrade pip

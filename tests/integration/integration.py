@@ -7,10 +7,11 @@ import os
 import subprocess
 import sys
 import tempfile
-import time
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
+
+from readiness import wait_for_http, wait_until
 
 if not os.getenv("DATABASE_URL"):
     raise RuntimeError("Set DATABASE_URL to a disposable test database")
@@ -60,11 +61,17 @@ def request(
 
 try:
     api = start("api", 18080)
-    start("transfer", 18081)
-    start("transfer", 18082)
-    start("worker", 18083)
-    start("all", 18084)
-    time.sleep(2)
+    first = start("transfer", 18081)
+    second = start("transfer", 18082)
+    worker = start("worker", 18083)
+    combined = start("all", 18084)
+    for process, port in (
+        (api, 18080),
+        (first, 18081),
+        (second, 18082),
+        (combined, 18084),
+    ):
+        wait_for_http(process, port)
     c = http.client.HTTPConnection("127.0.0.1", 18080)
     c.request(
         "POST",
@@ -90,8 +97,11 @@ try:
         request(18081, path, "PUT", b"abc")
         assert request(18082, path, auth="qa:testing-test") == b"abc"
         request(18082, path, "PUT", b"bad", auth="qa:testing-test", expected=403)
-    time.sleep(3)
-    assert len(list(Path(tmp.name).glob("data/mirror/*/*.json"))) == 2
+    wait_until(
+        worker,
+        "both mirrored manifests",
+        lambda: len(list(Path(tmp.name).glob("data/mirror/*/*.json"))) == 2,
+    )
     print("transfer OK")
     with sync_playwright() as pw:
         b = pw.chromium.launch()

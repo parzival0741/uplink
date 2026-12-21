@@ -41,3 +41,9 @@ The registry suite covers protected, retired and restored names, frozen reposito
 For OCI cache and inventory coverage run the unit suite with test_oci_cache.py and test_oci_index.py. The optional synthetic timing fixture runs with `PYTHONPATH=backend/src python tests/integration/oci_inventory.py`. It creates temporary directories, uses SQLite, and reports median milliseconds for the first 100 rows before and after indexing.
 
 The 0.15 tests exercise registry credential rotation, key and origin binding, redirect isolation, token pull scope, cache-only probes and local authorization. Browser checks cover theme persistence, highlighted columns, HTTP error filters, backup logs and credential masking. The backup suite tests capacity errors, sanitization, mirror checksum failures and independent restored mirror files.
+
+## GitHub Actions startup and readiness
+
+Push, pull request, manual and Monday scheduled runs share the same job. The repository restricts reusable Actions to the owner. The workflow uses shell steps to fetch the exact event SHA from this public repository, verify HEAD and select the hosted runner's Python 3.13. No checkout credentials are persisted. Private forks need an authenticated read-only fetch. If a run has zero jobs, inspect the run summary for policy errors before looking for a test traceback.
+
+The integration fixtures start subprocesses and poll each HTTP service's database-backed GET /ready endpoint before authentication. The worker has no HTTP listener. The test waits for both mirror manifests while checking the worker process. A process exit or 30-second timeout fails the test. Access and content assertions are never retried.
