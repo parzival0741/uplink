@@ -39,3 +39,7 @@ test-postgres:
 
 test-recovery:
 	bash tests/integration/recovery.sh
+
+.PHONY: security
+security:
+	bash scripts/security-check.sh

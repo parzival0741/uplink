@@ -5,3 +5,15 @@ __pycache__/
 .ruff_cache/
 *.tgz
 *.gpg
+.env.*
+!.env.example
+*.key
+*.p12
+*.pfx
+*.jks
+*.kubeconfig
+kubeconfig
+*.raw
+*.qcow2
+*.dump
+*.tfstate*
