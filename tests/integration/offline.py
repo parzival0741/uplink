@@ -153,7 +153,11 @@ with tempfile.TemporaryDirectory() as tmp:
         page.click("#metrics")
         page.get_by_role("button", name="Logs", exact=True).click()
         page.get_by_label("Repository", exact=True).select_option("rpm-remote")
+        page.locator(".loginfo > summary").click()
         page.get_by_text("Check RPM metadata", exact=True).click()
+        page.locator(".logrow", has_text="Metadata downloaded").first.locator(
+            "summary"
+        ).click(timeout=12000)
         page.locator(".decision", has_text="Metadata downloaded").first.wait_for(
             timeout=12000
         )

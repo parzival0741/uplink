@@ -90,6 +90,16 @@ During an incomplete overwrite we paused the third guest. Both the worker and th
 
 A 2 GiB transfer stalled with approximately 156 MiB staged. The controller ran both the NFS server and a client. Kernel stacks showed NFS server threads blocked during memory reclaim waiting for NFS writeback. Database and gateway probes still passed. Alpha.5 adds a bounded background volume health check and an optional [transfer node selector](HELM.md#readiness-and-storage).
 
+### 0.16.0-alpha.5 recovery and large transfer
+
+We stopped the lab workloads, checkpointed PostgreSQL and stopped the database before restarting the controller. NFS shutdown stalled. After stopping the VM and saving a disk copy, we restarted the three guests and unlocked the original encrypted volume. The controller still hosted PostgreSQL and NFS. Both transfer pods ran on separate workers via `transferNodeSelector`.
+
+The catalog contained 1,000 repositories and 1,000,056 paths. All 1,056 distinct physical blobs matched the recorded SHA-256 values. Both transfers returned the 53 original cross-node and planned-drain files byte for byte and each rejected an anonymous request. The interrupted staging files were still present outside the catalog. Investigate safe cleanup of abandoned writes.
+
+A fresh 2,147,483,648-byte upload through the gateway returned HTTP 200 in 16.31 seconds. Source, stored file and downloaded bytes matched SHA-256 `1b43e07a4874cbfeeff94d36d30c2e528bf8a1487864cb9a622104c091e148f8`. Total elapsed time including disk verification and download was 38.17 seconds. This single successful run used a different topology from the failed transfer.
+
+In a separate disposable local test, authenticated pip and DNF clients retrieved hosted and cached wheels and RPMs through virtual repositories with cold client caches after the origin stopped. The browser test opened both the repository details and cache decision in Logs. Restricted access returned the expected 403. These client checks used SQLite and a local TLS upstream.
+
 ### Paced runs
 
 In the disposable transfer pod after seeding, use the same environment as the catalog trial. Run the following command for a 24-hour sample. Preserve stdout as JSON lines. Each line records a completed operation, response status, validation and latency in milliseconds. The final summary counts skipped slots and errors. A missing summary is an incomplete test.
