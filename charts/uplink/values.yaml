@@ -1,6 +1,6 @@
 # Build and publish both images before installing.
-image: uplink:0.15.0
-webImage: uplink-web:0.15.0
+image: uplink:0.15.1
+webImage: uplink-web:0.15.1
 
 # Pre-created Secret and PVC names in the release namespace.
 existingSecret: uplink-config
@@ -42,7 +42,14 @@ oci:
 storage:
   data: {create: false, className: "", size: 100Gi, accessMode: ReadWriteMany}
   mirror: {create: false, className: "", size: 100Gi, accessMode: ReadWriteOnce}
-  backups: {create: false, className: "", size: 200Gi, accessMode: ReadWriteOnce}
+  # Set create to provision a worker-only PVC named by backup.claim.
+  # Use className for dynamic storage or volumeName for a pre-created PV.
+  backups:
+    create: false
+    className: ""
+    volumeName: ""
+    size: 200Gi
+    accessMode: ReadWriteOnce
 backup:
   enabled: false
   claim: uplink-backups

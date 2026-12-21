@@ -7,3 +7,11 @@
 {{- if and .Values.backup.enabled (has .Values.backup.claim (list .Values.storageClaim .Values.mirrorClaim)) }}
 {{- fail "Backups need an independent claim" }}
 {{- end }}
+{{- if .Values.backup.enabled }}
+{{- if or (not .Values.backup.claim) (not .Values.backup.keySecret) }}
+{{- fail "Set backup.claim and backup.keySecret" }}
+{{- end }}
+{{- if and .Values.storage.backups.volumeName (not .Values.storage.backups.create) }}
+{{- fail "Pinning a backup volume requires storage.backups.create=true" }}
+{{- end }}
+{{- end }}

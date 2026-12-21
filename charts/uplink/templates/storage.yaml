@@ -9,7 +9,10 @@ metadata:
     helm.sh/resource-policy: keep
 spec:
   accessModes: [{{ $storage.accessMode | quote }}]
-  {{- if $storage.className }}
+  {{- if $storage.volumeName }}
+  volumeName: {{ $storage.volumeName | quote }}
+  {{- end }}
+  {{- if or $storage.className $storage.volumeName }}
   storageClassName: {{ $storage.className | quote }}
   {{- end }}
   resources:

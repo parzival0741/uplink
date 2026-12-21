@@ -147,3 +147,9 @@ For the offline test the private registry was stopped, the Docker Hub API and to
 On the review installation a failed manual snapshot had only a broken pipe diagnostic. Its package and mirror alone required 10.5 GiB of uncompressed archive data on a shared volume with about 9.4 GiB available at investigation. Original GPG stderr was unavailable. After duplicate handling the retry produced a 5,825,062,778-byte encrypted archive. Streaming decryption verified archive integrity, a catalog dump, the SHA-256 of the 5.25 GiB artifact and a mirror reference. Separate unit tests restored independent copies. No full live cluster restoration was performed for this snapshot.
 
 Local regression checks passed 50 unit and HTTP tests, three chart tests, strict Helm lint and browser checks.
+
+## 0.15.1 dedicated storage drill
+
+On single-node k0s we attached an 80 GiB encrypted virtual disk, reserved a 76 GiB local PV with a worker-only PVC and byte-compared the migrated daily archive. We ran three sequential backups in a separate folder with retention set to two. Each completed in 28 seconds at 5,825,062,778 bytes. The oldest was marked expired and removed. The daily archive remained intact. We returned the live settings to manual, daily folder, keep seven.
+
+The live PostgreSQL ingress policy rejected the initial test Job. We kept that policy and ran two fresh Jobs with independent loopback PostgreSQL 16 instances, read-only archive mounts and separate output directories. Both retained archives restored three repositories, two accounts, zero sessions and disabled schedules. Each restored 5,637,144,576-byte artifact and mirror matched SHA-256 `2ca303b6d643b335d6b45d5b8a627844dd118a637abaeb9bd34785cb47c15931`. This exercise validates recovery of the catalog and files. It did not cut over live traffic or simulate the loss of the host.

@@ -16,7 +16,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
       - name: recover
-        image: registry.example.org/team/uplink:0.15.0
+        image: registry.example.org/team/uplink:0.15.1
         command: ["python","-m","uplink.restore","/backups/source.gpg"]
         securityContext:
           allowPrivilegeEscalation: false

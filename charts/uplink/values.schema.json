@@ -216,6 +216,11 @@
             "create": {
               "type": "boolean"
             },
+            "volumeName": {
+              "type": "string",
+              "maxLength": 253,
+              "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
+            },
             "className": {
               "type": "string",
               "minLength": 0

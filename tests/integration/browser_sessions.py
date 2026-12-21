@@ -77,6 +77,10 @@ def run():
                     "insert into backup_jobs values ('fixture',?,?,'failed','daily',0,'Insufficient backup space')",
                     (now - 31, now),
                 )
+                db.execute(
+                    "insert into observations values(?,?,?,?,?,?,?,?,?)",
+                    (now, "admin", "web", "GET", "/repos", 200, 45, 512, None),
+                )
             page.click("#metrics")
             page.locator(".chartHit").first.hover()
             assert page.locator(".chart rect.highlight").count() == 1
@@ -84,9 +88,17 @@ def run():
             assert page.get_by_label("Activity", exact=True).input_value() == "5xx"
             page.click("#backups")
             page.get_by_role("button", name="View backup logs").click()
+            page.locator(".backupEvent summary").click()
             page.locator(".backupEvent").get_by_text(
                 "Insufficient backup space"
             ).wait_for()
+            page.get_by_role("button", name="Reset filters").click()
+            page.locator(".logrow:not(.backupEvent) summary").first.click()
+            page.locator(".logrow[open]").get_by_text("Request", exact=True).wait_for()
+            page.get_by_label("Search logs").fill("Insufficient backup")
+            page.get_by_label("Search logs").press("Enter")
+            page.get_by_text("1 event", exact=True).wait_for()
+            assert page.locator(".backupEvent").count() == 1
             page.click("#repos")
             page.select_option("#theme", "light")
             page.click("#add")

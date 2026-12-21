@@ -542,37 +542,137 @@ aside .logo {
 }
 .loginfo {
   border-left: 4px solid #087a72;
+  padding: 12px 16px;
+}
+.loginfo summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
 }
 .loginfo p {
   margin: 8px 0;
   color: light-dark(#475f77, #a9bed4);
 }
+.logbar,
+.logmessage {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.logbar {
+  font-size: 13px;
+  color: light-dark(#475f77, #a9bed4);
+}
+.logbar button {
+  margin-left: auto;
+  padding: 5px 10px;
+}
 .loglist {
   background: light-dark(white, #142337);
   border: 1px solid light-dark(#dce4ec, #344a64);
   border-radius: 12px;
+  overflow: clip;
+  font-size: 13px;
 }
-.logrow {
-  padding: 16px 20px;
-  overflow-wrap: anywhere;
+.loghead,
+.logrow summary {
+  display: grid;
+  grid-template-columns: 12px 116px 84px minmax(0, 1fr) minmax(80px, 13%) 78px;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px;
+  font-variant-numeric: tabular-nums;
 }
-.logrow + .logrow {
+.loghead {
+  font-size: 12px;
+  font-weight: 600;
+  color: light-dark(#475f77, #b3c9df);
+  background: light-dark(#edf3f8, #1b3049);
+}
+.logrow summary {
+  cursor: pointer;
+  list-style: none;
   border-top: 1px solid light-dark(#e7edf3, #26394f);
 }
-.logmeta {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-  font-size: 13px;
-  color: light-dark(#516680, #a9bed4);
-  margin-bottom: 6px;
+.logrow summary::-webkit-details-marker {
+  display: none;
 }
-.logmeta span:last-child {
-  margin-left: auto;
+.logrow summary:hover,
+.logrow[open] summary {
+  background: light-dark(#effafa, #1b3745);
 }
-.logrow code {
-  font-size: 14px;
+.logrow summary:focus-visible {
+  outline: 2px solid #139a92;
+  outline-offset: -2px;
+}
+.logrow summary > .badge {
+  justify-self: start;
+}
+.logrow time,
+.duration,
+.logactor {
+  color: light-dark(#4b6078, #b7cbe1);
+}
+.logmessage code,
+.logactor {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.logmessage b {
+  font-size: 12px;
+}
+.chevron {
+  font-size: 20px;
+  line-height: 1;
+  text-align: center;
+}
+.logrow[open] .chevron {
+  transform: rotate(90deg);
+}
+.logbody {
+  padding: 14px 36px 20px;
+  background: light-dark(#f8fafc, #101e2e);
+  overflow-wrap: anywhere;
+}
+.logbody dl {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  margin: 0;
+  gap: 8px;
+}
+.logbody dt {
+  font-weight: 600;
+}
+.logbody dd {
+  margin: 0;
+  font-family: monospace;
+}
+@media (max-width: 1000px) {
+  .loghead,
+  .logrow summary {
+    grid-template-columns: 12px 115px 80px minmax(0, 1fr);
+    gap: 6px;
+  }
+  .logactor,
+  .duration,
+  .loghead span:nth-child(n + 5) {
+    display: none;
+  }
+}
+@media (max-width: 740px) {
+  .loghead {
+    display: none;
+  }
+  .logrow summary {
+    grid-template-columns: 12px 1fr auto;
+  }
+  .logmessage {
+    grid-column: 2/-1;
+  }
+  .logbody {
+    padding: 14px;
+  }
 }
 .decision {
   margin-top: 6px;

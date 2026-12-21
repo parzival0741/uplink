@@ -1,0 +1,11 @@
+# Merge with the rest of your release values. Use a dedicated encrypted class.
+backup:
+  enabled: true
+  claim: uplink-recovery
+  keySecret: uplink-backup-key
+storage:
+  backups:
+    create: true
+    className: encrypted-backups
+    size: 200Gi
+    accessMode: ReadWriteOnce

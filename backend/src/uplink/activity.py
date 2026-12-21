@@ -110,7 +110,7 @@ def logs(db, query):
             query_sql += " and lower(j.id||' '||location||' '||status||' '||detail||' '||coalesce(actor,'')) like ? escape '!'"
             params.append("%" + literal(term) + "%")
         jobs = db.execute(
-            query_sql + " order by started desc limit 200", params
+            query_sql + " order by started desc limit 201", params
         ).fetchall()
     remotes = []
     for name, kind, origin, offline in db.execute(
@@ -133,7 +133,7 @@ def logs(db, query):
     return dict(
         repos=[row[0] for row in db.execute("select repo from sources order by repo")],
         remotes=remotes,
-        jobs=jobs,
-        more=len(rows) > 200,
+        jobs=jobs[:200],
+        more=len(rows) > 200 or len(jobs) > 200,
         rows=[[*row[:8], json.loads(row[8] or "[]")] for row in rows[:200]],
     )

@@ -14,6 +14,44 @@ def render(*settings):
 
 
 class Chart(unittest.TestCase):
+    def test_backup_claim(self):
+        for mode in ("existing", "dynamic", "pinned"):
+            flags = ["backup.enabled=true", "backup.claim=archive"]
+            if mode != "existing":
+                flags.append("storage.backups.create=true")
+                flags.append("storage.backups.size=76Gi")
+                flags.append(
+                    "storage.backups.volumeName=recovery"
+                    if mode == "pinned"
+                    else "storage.backups.className=encrypted"
+                )
+            result = render(*flags)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            objects = list(yaml.safe_load_all(result.stdout))
+            claims = [o for o in objects if o["kind"] == "PersistentVolumeClaim"]
+            self.assertEqual(len(claims), 0 if mode == "existing" else 1)
+            if claims:
+                claim = claims[0]
+                self.assertEqual(claim["metadata"]["name"], "archive")
+                spec = claim["spec"]
+                self.assertEqual(spec["resources"]["requests"]["storage"], "76Gi")
+                self.assertEqual(
+                    spec["storageClassName"], "" if mode == "pinned" else "encrypted"
+                )
+                self.assertEqual(
+                    spec.get("volumeName"), "recovery" if mode == "pinned" else None
+                )
+            owners = []
+            for obj in objects:
+                if obj["kind"] == "Deployment":
+                    for vol in obj["spec"]["template"]["spec"].get("volumes", []):
+                        if (
+                            vol.get("persistentVolumeClaim", {}).get("claimName")
+                            == "archive"
+                        ):
+                            owners.append(obj["metadata"]["name"])
+            self.assertEqual(owners, ["lab-worker"])
+
     def test_modes(self):
         for jwt in (False, True):
             for registry in (False, True):
@@ -137,6 +175,7 @@ class Chart(unittest.TestCase):
     def test_invalid_values(self):
         for bad in [
             "storageClaim=uplink-mirror",
+            "backup.enabled=true,storage.backups.volumeName=unused",
             "backup.enabled=true,backup.claim=uplink-data",
             "tls.enabled=true,auth.secureCookie=false",
             "auth.mode=none",

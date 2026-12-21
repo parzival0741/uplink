@@ -322,7 +322,7 @@ const logQuery = { hours: "24", repo: "", filter: "", q: "" };
 
 async function logPanel(pane, rev) {
   $("hint").textContent =
-    "HTTP requests, cache decisions and backup jobs · Last 24 hours available";
+    "Expand an event for details. New events may take a few seconds to appear.";
   const data = await api("/metrics?view=logs&" + new URLSearchParams(logQuery));
   if (rev !== version) return;
   const form = el("form", "", "logfilters");
@@ -343,7 +343,13 @@ async function logPanel(pane, rev) {
   }
   choose("repo", "Repository", [
     ["", "All repositories"],
-    ...data.repos.map((name) => [name, name]),
+    ...data.repos.map((name) => [
+      name,
+      name +
+        (data.remotes.some((r) => r.name === name && r.offline)
+          ? " · Cache only"
+          : ""),
+    ]),
   ]);
   choose("filter", "Activity", [
     ["", "All activity"],
@@ -360,7 +366,8 @@ async function logPanel(pane, rev) {
   );
   const search = el("input");
   search.type = "search";
-  search.placeholder = "Path, user or decision";
+  search.placeholder = "Path, user, job or decision";
+  search.setAttribute("aria-label", "Search logs");
   search.value = logQuery.q;
   search.maxLength = 100;
   const field = el("label", "Search");
@@ -372,67 +379,23 @@ async function logPanel(pane, rev) {
     load();
   };
   pane.append(form);
-  if (data.jobs.length || logQuery.filter === "backups") {
-    pane.append(el("h2", "Backup jobs"));
-    if (!data.jobs.length)
-      pane.append(
-        el(
-          "p",
-          "No matching backup jobs in this time range. Open Backups for earlier runs.",
-        ),
-      );
-    for (const [
-      id,
-      t,
-      end,
-      status,
-      location,
-      bytes,
-      note,
-      actor,
-    ] of data.jobs.slice(0, logQuery.filter === "backups" ? 200 : 5)) {
-      const row = el("article", "", "admincard backupEvent");
-      row.append(
-        badge(
-          status,
-          status === "failed"
-            ? "red"
-            : status === "complete"
-              ? "green"
-              : "amber",
-        ),
-        " ",
-        el("strong", "Backup · " + location),
-        el(
-          "p",
-          stamp(t) +
-            " UTC · " +
-            actor +
-            " · " +
-            (end ? end - t + " s · " + size(bytes) : "In progress"),
-        ),
-        el("div", backupDetail(note)),
-        el("small", "Job " + id),
-      );
-      pane.append(row);
-    }
-    if (logQuery.filter === "backups") return;
-  }
   const remote = data.remotes.find((r) => r.name === logQuery.repo);
-  const paused = data.remotes.filter((r) => r.offline);
+
   if (remote) {
-    const card = el("section", "", "admincard loginfo");
-    card.append(
+    const card = el("details", "", "admincard loginfo");
+    const summary = el("summary");
+    card.append(summary);
+    summary.append(
       badge(
         remote.offline ? "Cache only" : "On demand",
         remote.offline ? "amber" : "green",
       ),
       badge(remote.kind.toUpperCase()),
       el(
-        "h2",
+        "strong",
         remote.name + " · " + remote.count.toLocaleString() + " cached files",
       ),
-      el("div", remote.host),
+      el("span", " · " + remote.host),
     );
     card.append(
       el(
@@ -482,84 +445,154 @@ async function logPanel(pane, rev) {
       card.append(check, feedback);
     }
     pane.append(card);
-  } else if (!logQuery.repo && !logQuery.filter && paused.length) {
-    const card = el("div", "", "admincard loginfo");
-    card.append(
-      el("strong", "Cache only · Upstream requests disabled"),
-      el("p", "Select a remote to inspect its local cache and settings."),
-    );
-    for (const r of paused.slice(0, 8))
-      card.append(
-        action(r.name, () => {
-          logQuery.repo = r.name;
-          load();
-        }),
-      );
-    pane.append(card);
   }
-  pane.append(
+  const events = [
+    ...data.jobs.map(backupEvent),
+    ...data.rows.map(requestEvent),
+  ].sort((a, b) => b.time - a.time);
+  const bar = el("div", "", "logbar");
+  const count = Math.min(events.length, 200);
+  bar.append(
     el(
-      "small",
-      data.more
-        ? "Latest 200 matches · Narrow the filters for older requests"
-        : data.rows.length +
-            " requests · UTC · Allow a few seconds for new entries",
+      "strong",
+      (data.more || events.length > 200 ? "Latest " : "") +
+        count +
+        (count === 1 ? " event" : " events"),
     ),
+    el("span", "Newest first · UTC"),
   );
-  if (!data.rows.length) {
+  if (logQuery.q || logQuery.filter || logQuery.repo || logQuery.hours !== "24")
+    bar.append(action("Reset filters", () => openLogs("", 24)));
+  pane.append(bar);
+  if (!events.length) {
     pane.append(
       el(
         "section",
-        "No matching requests. Refresh after a client requests a package, or check the selected filters.",
+        logQuery.filter === "backups"
+          ? "No matching backup jobs. Open Backups for earlier runs."
+          : "No matching events. Try a wider time range or clear the filters.",
         "admincard",
       ),
     );
     return;
   }
   const list = el("section", "", "loglist");
-  for (const [
-    ts,
-    actor,
-    client,
-    method,
-    path,
-    status,
-    ms,
-    bytes,
-    events,
-  ] of data.rows) {
-    const row = el("article", "", "logrow");
-    const meta = el("div", "", "logmeta");
-    meta.append(
-      badge(
-        "HTTP " + status,
-        status >= 500 ? "red" : status >= 400 ? "amber" : "green",
-      ),
-      el(
-        "time",
-        new Date(ts * 1000).toISOString().slice(5, 19).replace("T", " "),
-      ),
-      el("span", actor + " · " + client),
-      el("span", ms + " ms" + (bytes ? " · " + size(bytes) : "")),
-    );
-    row.append(meta, el("code", method + " " + path));
-    for (const [member, event, reason] of events) {
-      const line = el("div", "", "decision");
-      line.append(
-        badge(
-          event,
-          event === "error"
-            ? "red"
-            : event === "fallback" || event === "miss"
-              ? "amber"
-              : "group",
-        ),
-        el("strong", member),
-        " " + reason,
-      );
-      row.append(line);
-    }
-    list.append(row);
-  }
+  const head = el("div", "", "loghead");
+  for (const label of ["", "Time", "Result", "Activity", "User", "Duration"])
+    head.append(el("span", label));
+  list.append(head);
+  for (const entry of events.slice(0, 200)) list.append(logEntry(entry));
   pane.append(list);
+}
+
+function backupEvent([id, time, end, status, location, bytes, note, actor]) {
+  return {
+    time,
+    actor,
+    status,
+    kind: "Backup",
+    title: location,
+    tone:
+      status === "failed"
+        ? "red"
+        : status === "complete"
+          ? "green"
+          : status === "expired"
+            ? ""
+            : "amber",
+    duration: end ? end - time + " s" : "—",
+    fields: [
+      ["Job", id],
+      ["Archive size", bytes ? size(bytes) : "—"],
+      ["Details", backupDetail(note) || status],
+    ],
+  };
+}
+
+function requestEvent([
+  time,
+  actor,
+  client,
+  method,
+  path,
+  status,
+  ms,
+  bytes,
+  decisions,
+]) {
+  return {
+    time,
+    actor,
+    status: String(status),
+    kind: method,
+    title: path,
+    tone: status >= 500 ? "red" : status >= 400 ? "amber" : "green",
+    duration: ms + " ms",
+    decisions,
+    fields: [
+      ["Request", method + " " + path],
+      ["Client", client],
+      ["Transferred", bytes.toLocaleString() + " bytes"],
+    ],
+  };
+}
+
+function logEntry({
+  time,
+  actor,
+  status,
+  kind,
+  title,
+  tone,
+  duration,
+  fields,
+  decisions,
+}) {
+  const row = el("details", "", decisions ? "logrow" : "logrow backupEvent");
+  const line = el("summary");
+  const message = el("span", "", "logmessage");
+  message.append(el("b", kind), el("code", title));
+  if (decisions?.length) {
+    const outcome =
+      decisions.find(([, event]) => ["fallback", "error"].includes(event)) ||
+      decisions.at(-1);
+    message.append(badge(outcome[1], "group"));
+  }
+  const date = new Date(time * 1000).toISOString();
+  line.append(
+    el("span", "›", "chevron"),
+    el("time", date.slice(5, 19).replace("T", " ")),
+    badge(status, tone),
+    message,
+    el("span", actor, "logactor"),
+    el("span", duration, "duration"),
+  );
+  const body = el("div", "", "logbody");
+  const info = el("dl");
+  for (const [name, value] of [
+    ["Time", date],
+    ["User", actor],
+    ["Duration", duration],
+    ...fields,
+  ])
+    info.append(el("dt", name), el("dd", value));
+  body.append(info);
+  for (const [member, event, reason] of decisions || []) {
+    const line = el("div", "", "decision");
+    line.append(
+      badge(
+        event,
+        event === "error"
+          ? "red"
+          : event === "fallback" || event === "miss"
+            ? "amber"
+            : "group",
+      ),
+      el("strong", member),
+      " " + reason,
+    );
+    body.append(line);
+  }
+  row.append(line, body);
+  return row;
 }

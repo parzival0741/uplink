@@ -1,5 +1,23 @@
 # Backup and recovery
 
+## Choose a dedicated backup disk
+
+Use a separate encrypted disk or storage pool. Different PVC names can still share a filesystem and run out of space together. Confirm the underlying storage with the provisioner. On a single node check the device and available space with `kubectl exec deploy/uplink-worker -- df -h /app/data /backups`. A second disk on the same node does not cover node loss.
+
+| Destination | Helm configuration |
+| --- | --- |
+| Existing claim | Set `backup.enabled=true`, `backup.claim` to the PVC name and `storage.backups.create=false` |
+| Dynamic claim | Start with [backup-volume.yaml](../examples/backup-volume.yaml). Set `storage.backups.className` to a class backed by the dedicated pool and choose a size |
+| Pre-created PV | Set `storage.backups.create=true`, `volumeName` to the PV name under that same section, and match its class, access mode and capacity. An empty class with a pinned PV explicitly disables default class assignment |
+
+The worker alone mounts the backup claim. Grant UID 10001 write access. For a static local disk, mount it before starting Kubernetes, use a local PV with node affinity, reserve it with a claimRef and set its reclaim policy to Retain. Keep the disk unlock key and the backup Secret separately recoverable. Helm keeps generated PVCs on uninstall.
+
+To move existing archives, pause scheduling and wait for pending jobs to finish. Prevent manual starts during migration. Copy the entire folder tree preserving names and permissions, sync and compare the files. Use a new claim name when changing volumes. Upgrade with the existing release settings plus the new backup values. Check the worker mounts, run a backup and restore to a fresh target before retiring the original copy. Job history stays in the database. Switching claims alone does not move archives.
+
+### Test retention safely
+
+Record the current configuration. Choose a new folder with automatic runs disabled and keep two snapshots. Run three sequential manual backups and wait for completion after each. Check for two files in the folder and one expired job, then restore each surviving archive separately. Compare the restored catalog, files and mirror with the source. Return to the previous folder and policy. The test folder stays outside that policy until deliberately revisited or retired.
+
 ## Configure online snapshots
 
 The [secure example](../examples/secure-values.yaml) enables the backup worker. It requires a dedicated backup claim and a Secret with a key named key. Use a high-entropy, single-line random value. Keep an escrowed copy off-cluster. The API cannot reveal the key or write to arbitrary host paths.

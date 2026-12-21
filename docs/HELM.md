@@ -13,7 +13,7 @@ The transfer service talks directly to PostgreSQL and the shared filesystem. Kno
 
 Start with [bootstrap instructions](QUICKSTART.md). Review [storage choices](STORAGE.md) and the [TLS profile](TLS.md).
 
-Use a dedicated PostgreSQL database with schema creation rights, an existing ReadWriteMany PVC named `uplink-data` supporting POSIX hard links, and a separate writable `uplink-mirror` PVC. Ensure UID/GID 10001 has write access. Provide a Secret named `uplink-config` in the release namespace with keys `DATABASE_URL` (PostgreSQL connection URI), `UPLINK_PASSWORD` and optionally `UPLINK_TOKEN`. Restart affected pods to pick up Secret changes. Chart values allow overriding resource names. The chart does not provision storage, PostgreSQL, credentials or ingress.
+Use a dedicated PostgreSQL database with schema creation rights, an existing ReadWriteMany PVC named `uplink-data` supporting POSIX hard links, and a separate writable `uplink-mirror` PVC. Ensure UID/GID 10001 has write access. Provide a Secret named `uplink-config` in the release namespace with keys `DATABASE_URL` (PostgreSQL connection URI), `UPLINK_PASSWORD` and optionally `UPLINK_TOKEN`. Restart affected pods to pick up Secret changes. Chart values allow overriding resource names. The chart can create PVCs. Provide the underlying storage, PostgreSQL, credentials and ingress. See [dedicated backup storage](BACKUPS.md#choose-a-dedicated-backup-disk).
 
 ## Build and install
 
@@ -23,9 +23,9 @@ Run from a checkout with Docker, Make, kubectl and Helm. Set REGISTRY to a regis
 export REGISTRY=registry.example.org/team
 make push REGISTRY="$REGISTRY"
 make package
-helm upgrade --install uplink ./uplink-0.15.0.tgz \
-  --set-string image="$REGISTRY/uplink:0.15.0" \
-  --set-string webImage="$REGISTRY/uplink-web:0.15.0" --wait
+helm upgrade --install uplink ./uplink-0.15.1.tgz \
+  --set-string image="$REGISTRY/uplink:0.15.1" \
+  --set-string webImage="$REGISTRY/uplink-web:0.15.1" --wait
 kubectl port-forward service/uplink-web 8080:8080
 ```
 
@@ -34,7 +34,7 @@ For loopback-only HTTP testing set `--set auth.secureCookie=false` on the initia
 Scale only the transfer tier with the same chart version.
 
 ```bash
-helm upgrade uplink ./uplink-0.15.0.tgz --reuse-values --set replicas.transfer=8 --wait
+helm upgrade uplink ./uplink-0.15.1.tgz --reuse-values --set replicas.transfer=8 --wait
 kubectl get deployments
 ```
 

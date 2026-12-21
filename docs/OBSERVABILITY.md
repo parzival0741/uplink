@@ -55,9 +55,11 @@ The UI separates principals, permissions and resources following the [Google Clo
 
 ## Monitoring → Logs
 
+The compact rows and expandable details follow [Grafana Explore](https://grafana.com/docs/grafana/latest/visualizations/explore/logs-integration/). Select a row or use Enter on its summary to read the full path, client and cache decisions or job details. Use Reset filters to return to all activity.
+
 Administrators can browse the last 24 hours of completed requests on the **Logs** tab. Select a repository, filter by cache decisions or errors and fallbacks, and search for a path, user or explanation. Select **Refresh** after a request completes. Allow a few seconds for the queue to flush. The latest 200 matches include UTC time, user, client family, HTTP method, path, response status, duration and measured bytes. A virtual request can appear under both its requested repository and a member that participated in resolution.
 
-For a remote, the card shows its current mode, hostname and number of files in the catalog. **Check RPM metadata** makes an ordinary request to the RPM index. It honors cache-only mode and the five-minute metadata lifetime. It can populate metadata but does not download every package. See [diagnosing an empty cache](REMOTE.md#diagnosing-an-empty-cache).
+For a remote, expand the repository summary to check metadata. It shows its current mode, hostname and number of files in the catalog. **Check RPM metadata** makes an ordinary request to the RPM index. It honors cache-only mode and the five-minute metadata lifetime. It can populate metadata but does not download every package. See [diagnosing an empty cache](REMOTE.md#diagnosing-an-empty-cache).
 
 | Event | What happened |
 |---|---|
@@ -68,10 +70,10 @@ For a remote, the card shows its current mode, hostname and number of files in t
 | fallback | The upstream refresh failed. Only cached files are available from that snapshot, even if the client received HTTP 200 |
 | error | Read the reason for a missing index, HTTP refusal, connection problem, checksum failure or storage error |
 
-The admin endpoint is GET /metrics?view=logs with optional repo, q, hours (1, 3, 6 or 24) and filter (cache or errors). The Prometheus credential cannot read it. Cache descriptions are available only for requests processed after the upgrade. Each observation includes at most 64 decisions plus a truncation marker. As with the charts, this view shares the application's bounded queue and retention policy. It excludes raw Kubernetes and gateway logs, credentials, request bodies and query strings. Never put secrets in repository or artifact names. The worker expires observations and backups omit them.
+The admin endpoint is GET /metrics?view=logs with optional repo, q, hours (1, 3, 6 or 24) and filter (cache, errors, 4xx, 5xx or backups). The Prometheus credential cannot read it. Cache descriptions are available only for requests processed after the upgrade. Each observation includes at most 64 decisions plus a truncation marker. As with the charts, this view shares the application's bounded queue and retention policy. It excludes raw Kubernetes and gateway logs, credentials, request bodies and query strings. Never put secrets in repository or artifact names. The worker expires observations and backups omit them.
 
 ## Reading errors and backup events
 
 The 4xx counter counts HTTP client responses including invalid requests, authentication challenges, denials and missing paths. The 5xx counter counts HTTP server errors including upstream failures. Click either log link to filter by response range. Each counter counts responses, so one client operation may contribute multiple requests. Hover over an interval or focus a chart and use the arrow keys to read the UTC time and value.
 
-Select **Logs → Activity → Backup jobs** for background results, including errors that had no failing HTTP request. The All activity and Errors views show up to five recent matching jobs ahead of requests. Per-repository filters exclude cluster-wide backup jobs. Backup events do not inflate HTTP counts.
+Select **Logs → Activity → Backup jobs** for background results, including errors that had no failing HTTP request. The timeline combines up to 200 matching events ordered by start time. Filter by Backup jobs to isolate them on busy systems. Per-repository filters exclude cluster-wide backup jobs. Backup events do not inflate HTTP counts.
