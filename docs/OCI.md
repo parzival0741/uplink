@@ -25,14 +25,14 @@ sequenceDiagram
 
 ## Enable on Kubernetes
 
-Install the [0.14 chart](../README.md) with the usual database, storage and application secret. The registry is off by default. Provision a random shared HTTP secret once in the release namespace, preferably via your secret manager. The example uses the current namespace. Keep the same value across web replicas and upgrades. Use TLS on the registry host.
+Install the [0.15 chart](../README.md) with the usual database, storage and application secret. The registry is off by default. Provision a random shared HTTP secret once in the release namespace, preferably via your secret manager. The example uses the current namespace. Keep the same value across web replicas and upgrades. Use TLS on the registry host.
 
 ```bash
 openssl rand -hex 32 | kubectl create secret generic uplink-registry --from-file=secret=/dev/stdin
 helm upgrade uplink ./charts/uplink --reuse-values --set oci.enabled=true --wait
 ```
 
-The upgrade example assumes a 0.14 release. When upgrading from an earlier chart, supply the full values file including updated image tags and the new OCI settings. The service uses the registry subdirectory on the artifact PVC. Encrypt and back up the entire volume and catalog. Only expose the gateway.
+The upgrade example assumes a 0.15 release. When upgrading from an earlier chart, supply the full values file including updated image tags and the new OCI settings. The service uses the registry subdirectory on the artifact PVC. Encrypt and back up the entire volume and catalog. Only expose the gateway.
 
 ## Publish and consume
 
@@ -47,8 +47,8 @@ docker pull "$HOST/containers/myapp:1.0"
 
 helm registry login "$HOST"
 helm package charts/uplink
-helm push uplink-0.14.0.tgz "oci://$HOST/containers"
-helm pull "oci://$HOST/containers/uplink" --version 0.14.0
+helm push uplink-0.15.0.tgz "oci://$HOST/containers"
+helm pull "oci://$HOST/containers/uplink" --version 0.15.0
 ```
 
 Open containers in **Repositories** to inspect the tags, digests and client references. Use native clients for transfers. [Helm derives the chart name and version from the package](https://helm.sh/docs/topics/registries/). See [Distribution settings](https://distribution.github.io/distribution/about/configuration/) for storage and HTTP details.
@@ -65,7 +65,7 @@ Choose OCI and Virtual in the creation form. Add hosted namespaces in resolution
 podman login registry.example.org
 podman pull registry.example.org/prod-docker/demo:1
 helm registry login registry.example.org
-helm pull oci://registry.example.org/prod-docker/uplink --version 0.14.0
+helm pull oci://registry.example.org/prod-docker/uplink --version 0.15.0
 ```
 
 Uplink resolves a manifest tag or digest and individual blobs to the first matching member. The console merges the tag inventory by name. The native tags/list endpoint merges visible tags and paginates up to 1,000 names per response. Deletion and writes through a virtual namespace are denied. See the [scanner policy example](ACCESS.md) and [client test results](VERIFICATION.md).
@@ -103,7 +103,7 @@ For automation, GET /registry-tags accepts repo, q, mark and offset. POST /regis
 
 ## Remote OCI cache
 
-Enable OCI in Helm. In **Repositories → Create repositories** choose **OCI · Docker / Helm** and **Remote**. Enter the HTTPS host root or a namespace prefix. Omit the v2 path and trailing image name. For example, a remote called public with origin https://registry-1.docker.io/library/ maps public/alpine to library/alpine. Upstream access is anonymous. The fetcher supports anonymous Bearer challenges from the same host or the Docker Hub token service. It never forwards user credentials. Private addresses require explicit host and port entries in privateOrigins and a trusted TLS certificate. Restrict egress to approved publishers and blob CDNs.
+Enable OCI in Helm. In **Repositories → Create repositories** choose **OCI · Docker / Helm** and **Remote**. Enter the HTTPS host root or a namespace prefix. Omit the v2 path and trailing image name. For example, a remote called public with origin https://registry-1.docker.io/library/ maps public/alpine to library/alpine. Upstream access defaults to anonymous. For a private registry see [saved credentials](#private-registry-credentials). Client login credentials are never forwarded upstream. Private addresses require explicit host and port entries in privateOrigins and a trusted TLS certificate. Restrict egress to approved publishers and blob CDNs.
 
 Create a virtual OCI namespace called combined and select the hosted and remote members. Grant readers access to combined and each member. Hosted content wins before remote lookups. A retired hosted tag blocks fallback. Push only to hosted namespaces. A missing upstream object can fall through on 404. Other upstream failures fail the request unless a previous tag can be served on a transport or server failure.
 
@@ -122,7 +122,7 @@ flowchart TD
 
 Pull by a known tag or SHA-256 digest. Uplink caches each requested manifest, config and layer independently. A tag is rechecked after five minutes. The native tag list and console show locally cached tags only. A tag in the list does not guarantee all platforms and layers are present. Prime each required platform from a clean client and verify all referenced blobs before switching **Settings → Cache only**. A warm client can skip fetching layers.
 
-Review cache decisions under **Monitoring → Logs**. Use Storage for remote cache quotas, idle retention and Trash. Removing a single layer can make an offline image incomplete. Hosted registry protections and remote cache retention are independent. The cache does not implement private upstream credentials, byte-range resumption, signature enforcement or proactive synchronization.
+Review cache decisions under **Monitoring → Logs**. Use Storage for remote cache quotas, idle retention and Trash. Removing a single layer can make an offline image incomplete. Hosted registry protections and remote cache retention are independent. The cache does not implement byte-range resumption, signature enforcement or proactive synchronization.
 
 ## Inspecting registry storage
 
@@ -152,3 +152,17 @@ flowchart TD
 ```
 
 POST /registry-tags accepts reindex with a hosted repo, or inspect with repo, image, tag and the displayed digest. Inspection is read-only. The API rejects mismatched selections. Reindex updates derived data only.
+
+## Private registry credentials
+
+[Provision the credential key](HELM.md#registry-credential-key) first. Use HTTPS. Open **Repositories → Create repositories** or **Settings** on a remote OCI repository. Enter the HTTPS registry root and optional namespace. Do not include credentials in the URL. Choose **Upstream authentication → Username and password or token** and enter a dedicated read-only account. Configure one private repository at a time.
+
+For Docker Hub use https://registry-1.docker.io/library/ for official images, or replace library with your account or organization name. Use a [Docker access token](https://docs.docker.com/security/access-tokens/) with read permissions. For internal hosts, set privateOrigins to the exact host and port and trust the registry CA.
+
+Saving credentials restricts the local repository. Existing explicit grants remain in effect. Check Policies for the remote, its virtual repository and the other members. Removing a credential leaves cached content, grants and restrictions in place. To revoke local reads, change the local policy. Archiving a repository drops the saved credential and restoring the repository requires re-entry.
+
+Open **Cache → Test upstream**, supply the image name relative to the configured namespace and enter a tag or digest. For the library example, enter hello-world and latest. The test reads a live manifest without updating the cache. Cache-only mode blocks the test. A successful probe verifies access to the manifest. Pull the image with a clean client to verify all layers.
+
+The transfer service responds to a Basic challenge on the configured HTTPS registry or supplies the saved Basic credential to a [Bearer token service](https://docs.docker.com/reference/api/registry/auth/) on the same origin. Docker Hub's auth.docker.io/token is an explicit exception for registry-1.docker.io. Requested tokens have repository pull scope. Credentials are stripped from redirected blob requests. External token issuers for other registries are unsupported.
+
+GET /sources returns credentialSet and keyAvailable. For POST /repos the credentialAction field accepts keep, replace or remove. Supply registryUser and registrySecret only for replace. Settings changes require the current revision and generation. POST /registry-tags accepts probe with repo, image and ref. Restrict these calls to administrators.

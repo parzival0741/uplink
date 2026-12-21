@@ -5,6 +5,7 @@
     content="width=device-width,initial-scale=1"
   />
   <title>Uplink · Console</title>
+  <script src="/theme.js"></script>
   <link rel="stylesheet" href="/index.css" />
   <aside>
     <div class="logo"><b>↗</b> UPLINK</div>
@@ -67,7 +68,13 @@
         >Backups
       </button>
     </div>
-    <div id="profile"></div>
+    <div id="profile">
+      <div id="identity"></div>
+      <div id="release">Uplink v0.15.0</div>
+    </div>
+    <label class="appearance"
+      >Theme<select id="theme" aria-label="Theme"></select
+    ></label>
     <button id="logout">Sign out</button>
   </aside>
   <main>

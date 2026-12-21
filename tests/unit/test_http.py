@@ -15,6 +15,7 @@ from uplink import http_policy, sessions
 from uplink import server as app
 
 PUBLIC = (
+    "/theme.js",
     "/tags.js",
     "/storage.js",
     "/replication.js",

@@ -108,6 +108,7 @@
     },
     "privatePeers": {"type":"string"},
     "collectBlobs":{"type":"boolean"},
+    "registryCredentialSecret": {"type":"string"},
     "replicationSecret": {"type":"string"},
     "privateOrigins": {
       "type": "string",

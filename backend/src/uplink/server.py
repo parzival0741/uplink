@@ -26,6 +26,7 @@ from uplink import (
     peers,
     providers,
     registry,
+    registry_auth,
     oci_index,
     tags,
     sessions,
@@ -93,6 +94,7 @@ def init():
             + peers.SCHEMA
             + storage.SCHEMA
             + tags.SCHEMA
+            + registry_auth.SCHEMA
             + oci_index.SCHEMA
             + sources.SCHEMA
             + """
@@ -129,6 +131,9 @@ def configure(names, action, guard=None, kind="generic", options=None):
             db.execute("select pg_advisory_xact_lock(71022)")
         elif not db.in_transaction:
             db.execute("begin immediate")
+        credentials = (options or {}).get("credentialAction", "keep") != "keep"
+        if credentials and (len(names) != 1 or action not in ("create", "settings")):
+            raise ValueError
         if action == "delete_remote" and len(names) == 1:
             if sources.config(db, names[0])["mode"] != "remote":
                 raise policies.Forbidden
@@ -156,6 +161,8 @@ def configure(names, action, guard=None, kind="generic", options=None):
                     != kind
                 ):
                     raise policies.Conflict
+                if credentials and not created.rowcount:
+                    raise policies.Conflict
                 sources.save(db, name, kind, options or {}, bool(created.rowcount))
         elif action == "settings" and len(names) == 1:
             row = db.execute(
@@ -163,6 +170,11 @@ def configure(names, action, guard=None, kind="generic", options=None):
             ).fetchone()
             if not row:
                 raise LookupError
+            if credentials and (
+                options.get("generation") != sources.config(db, names[0])["generation"]
+                or "revision" not in options
+            ):
+                raise policies.Conflict
             sources.save(db, names[0], row[0], options, False)
         else:
             if action not in ("enable", "remove"):
@@ -181,6 +193,13 @@ def configure(names, action, guard=None, kind="generic", options=None):
                     (int(action == "enable"), name),
                 ).rowcount:
                     raise ValueError
+        if credentials:
+            registry_auth.update(
+                db,
+                names[0],
+                options,
+                getattr(getattr(guard, "__self__", None), "user", "admin"),
+            )
 
 
 def store(repo, path, stream, length, metadata, guard=None):
@@ -271,6 +290,10 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
                 / file
             )
             .read_bytes()
+            .replace(
+                b"__REGISTRY_KEY__",
+                b"on" if os.getenv("UPLINK_REGISTRY_KEY") else b"off",
+            )
             .replace(b"__MODE__", b"local" if LOCAL else b"jwt")
         )
         self.send_response(200)
@@ -366,6 +389,7 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
         if ROLE != "all" and transfer != (ROLE == "transfer"):
             return self.send_error(404)
         if self.command == "GET" and self.path in (
+            "/theme.js",
             "/index.js",
             "/policy-editor.js",
             "/backups.js",
@@ -600,7 +624,7 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
                     result = (
                         assignments.save(db, body)
                         if url.path == "/rules"
-                        else backup.update(db, body)
+                        else backup.update(db, body, self.user)
                     )
                 return self.reply(result)
             if url.path in ("/groups", "/integrations"):
@@ -690,6 +714,7 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
                     name = query["repo"][0]
                     cfg = sources.config(db, name)
                     cfg.update(sources.dependencies(db, name))
+                    cfg.update(registry_auth.status(db, name))
                     cfg["blockers"] = lifecycle.blockers(db, name)
                     return self.reply(cfg)
                 if url.path == "/policies":

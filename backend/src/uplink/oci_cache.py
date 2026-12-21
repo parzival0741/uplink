@@ -8,7 +8,16 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 
-from uplink import activity, blobs, policies, sources, storage, tags, upstream
+from uplink import (
+    registry_auth,
+    activity,
+    blobs,
+    policies,
+    sources,
+    storage,
+    tags,
+    upstream,
+)
 from uplink import oci_upstream as origin
 
 TTL = 300
@@ -101,7 +110,8 @@ def lookup(db, root, repo, cfg, image, kind, ref):
     activity.note(repo, "miss", "Fetching OCI " + kind)
     try:
         with tempfile.NamedTemporaryFile(dir=root) as tmp:
-            with origin.fetch(cfg["origin"], image, kind, ref) as response:
+            auth = registry_auth.authorization(db, repo, cfg["origin"])
+            with origin.fetch(cfg["origin"], image, kind, ref, auth) as response:
                 digest, meta, size = stage(db, root, tmp, response, kind, ref)
             storage.gc_lock(db)
             storage.lock(db, repo)

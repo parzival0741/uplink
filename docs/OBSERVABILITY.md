@@ -69,3 +69,9 @@ For a remote, the card shows its current mode, hostname and number of files in t
 | error | Read the reason for a missing index, HTTP refusal, connection problem, checksum failure or storage error |
 
 The admin endpoint is GET /metrics?view=logs with optional repo, q, hours (1, 3, 6 or 24) and filter (cache or errors). The Prometheus credential cannot read it. Cache descriptions are available only for requests processed after the upgrade. Each observation includes at most 64 decisions plus a truncation marker. As with the charts, this view shares the application's bounded queue and retention policy. It excludes raw Kubernetes and gateway logs, credentials, request bodies and query strings. Never put secrets in repository or artifact names. The worker expires observations and backups omit them.
+
+## Reading errors and backup events
+
+The 4xx counter counts HTTP client responses including invalid requests, authentication challenges, denials and missing paths. The 5xx counter counts HTTP server errors including upstream failures. Click either log link to filter by response range. Each counter counts responses, so one client operation may contribute multiple requests. Hover over an interval or focus a chart and use the arrow keys to read the UTC time and value.
+
+Select **Logs → Activity → Backup jobs** for background results, including errors that had no failing HTTP request. The All activity and Errors views show up to five recent matching jobs ahead of requests. Per-repository filters exclude cluster-wide backup jobs. Backup events do not inflate HTTP counts.

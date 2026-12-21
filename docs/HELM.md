@@ -23,9 +23,9 @@ Run from a checkout with Docker, Make, kubectl and Helm. Set REGISTRY to a regis
 export REGISTRY=registry.example.org/team
 make push REGISTRY="$REGISTRY"
 make package
-helm upgrade --install uplink ./uplink-0.14.0.tgz \
-  --set-string image="$REGISTRY/uplink:0.14.0" \
-  --set-string webImage="$REGISTRY/uplink-web:0.14.0" --wait
+helm upgrade --install uplink ./uplink-0.15.0.tgz \
+  --set-string image="$REGISTRY/uplink:0.15.0" \
+  --set-string webImage="$REGISTRY/uplink-web:0.15.0" --wait
 kubectl port-forward service/uplink-web 8080:8080
 ```
 
@@ -34,7 +34,7 @@ For loopback-only HTTP testing set `--set auth.secureCookie=false` on the initia
 Scale only the transfer tier with the same chart version.
 
 ```bash
-helm upgrade uplink ./uplink-0.14.0.tgz --reuse-values --set replicas.transfer=8 --wait
+helm upgrade uplink ./uplink-0.15.0.tgz --reuse-values --set replicas.transfer=8 --wait
 kubectl get deployments
 ```
 
@@ -83,3 +83,15 @@ Chart templates separate gateway configuration, the web Deployment, shared backe
 ### Storage lifecycle
 
 Leave `collectBlobs` false for upgrades until you verify backups, inventory and exclusive ownership of the package store. Enabling it grants the worker write access to the data mount for physical reclamation. Configure logical policies separately in [Storage](STORAGE.md#managing-storage-in-011). Keep the worker at one replica.
+
+### Registry credential key
+
+Use a dedicated Secret for private OCI remotes. Generate a separate key for each installation and escrow it in your secret manager. For an existing deployment use the same namespace and release name throughout.
+
+```bash
+openssl rand -hex 32 | kubectl -n uplink create secret generic uplink-registry-key --from-file=key=/dev/stdin
+```
+
+Set `registryCredentialSecret: uplink-registry-key` alongside your normal values. Use an existing secret operator if available. The key must contain 32 random bytes encoded as 64 hex characters. The API and transfer pods receive it. The web gateway and worker do not. The default empty reference leaves anonymous pulls available.
+
+The catalog stores AES-GCM ciphertext bound to the repository and upstream URL. Backups contain sealed credentials. Protect both the database and key, and keep the key separate from the archives. Restoring without the original key requires replacing the saved credentials. Changing the key requires a coordinated restart of API and transfer pods and re-entry of all upstream secrets. Rotating just an upstream token uses Settings and needs no restart.

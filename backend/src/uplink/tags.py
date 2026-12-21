@@ -272,6 +272,12 @@ def change(db, root, b, actor):
     from uplink import oci_index
 
     repo = b["repo"]
+    if b["action"] == "probe":
+        if repo not in remotes(db):
+            raise policies.Forbidden
+        from uplink import registry_auth
+
+        return registry_auth.probe(db, root, repo, b)
     if b["action"] == "inspect":
         remote = repo in remotes(db)
         if not remote and repo not in repositories(db):

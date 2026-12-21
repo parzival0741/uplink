@@ -90,3 +90,11 @@ The script checks archive integrity, restores the dump in one transaction, compa
 ### Trash and retention
 
 Online archives include package digests referenced only by Trash. A PostgreSQL advisory lock coordinates the snapshot with physical collection. Pending collection jobs are excluded. After restoration, review retention and purge settings before re-enabling automation. Older snapshots may predate storage accounting. Allow the worker to measure their files. Trash and package protection cannot replace an independent backup.
+
+## Backup diagnostics and capacity
+
+Use **Backups → View backup logs** or **Monitoring → Logs → Activity → Backup jobs**. Each row reports the job ID, trigger identity, time, status, destination folder and result. The 24-hour monitoring view also includes failed jobs under Errors and fallbacks. Backups retains the latest 20 runs independent of that time filter. Older runs may have an unknown trigger. A successful HTTP request to enqueue work is independent of its eventual result.
+
+The worker estimates required space before encryption. Keep room for all retained snapshots, one replacement, the catalog dump, cloud staging and ongoing writes. Retention runs only after a new archive succeeds. Capacity on a shared filesystem may be lower than the PVC size suggests. The estimate cannot reserve capacity against concurrent writes.
+
+From 0.15, an online archive stores matching package and local mirror bytes once. The worker verifies the two hashes and writes a mirror-copy entry. Restore with a 0.15 or newer restore job. The extractor creates and verifies an independent mirror file. Older archives containing complete mirror files remain supported. Plan separate restoration capacity for both copies. Keep the [registry credential key](HELM.md#registry-credential-key) available for recovery.

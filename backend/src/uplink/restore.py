@@ -22,6 +22,21 @@ def extract(stream, data, mirror, scratch):
             root, *parts = Path(item.name).parts
             if not item.isfile() or ".." in parts:
                 raise ValueError("Unexpected archive member")
+            if root == "mirror-copy":
+                if (
+                    len(parts) != 2
+                    or item.size
+                    or not re.fullmatch("[a-z0-9][a-z0-9._-]{0,99}", parts[0])
+                    or not re.fullmatch("[a-f0-9]{64}", parts[1])
+                ):
+                    raise ValueError("Invalid mirror copy reference")
+                source = data / parts[1]
+                dest = mirror.joinpath(*parts)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                with source.open("rb") as src, dest.open("xb") as out:
+                    shutil.copyfileobj(src, out, 1024 * 1024)
+                verify(dest, parts[1])
+                continue
             if item.name == "catalog.dump":
                 dest = scratch / item.name
             elif root in ("data", "mirror") and parts:

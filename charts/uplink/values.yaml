@@ -1,6 +1,6 @@
 # Build and publish both images before installing.
-image: uplink:0.14.0
-webImage: uplink-web:0.14.0
+image: uplink:0.15.0
+webImage: uplink-web:0.15.0
 
 # Pre-created Secret and PVC names in the release namespace.
 existingSecret: uplink-config
@@ -64,6 +64,8 @@ blobs:
 metricsSecret: ""
 # Secret containing a 64-character random hex key in key. Enables peer jobs.
 replicationSecret: ""
+# Existing Secret containing a dedicated 32-byte hex key in key.
+registryCredentialSecret: ""
 # Only enable on an exclusive store after all writers run 0.11 or later.
 collectBlobs: false
 

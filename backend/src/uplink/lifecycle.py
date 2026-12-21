@@ -188,6 +188,7 @@ def archive_repo(db, repo, b):
         (uid, repo),
     )
     for table in (
+        "registry_credentials",
         "projects",
         "files",
         "clients",

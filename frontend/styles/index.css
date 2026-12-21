@@ -1,3 +1,12 @@
+html {
+  color-scheme: light dark;
+}
+html[data-theme="light"] {
+  color-scheme: light;
+}
+html[data-theme="dark"] {
+  color-scheme: dark;
+}
 html:not(.verified) body {
   visibility: hidden;
 }
@@ -6,15 +15,15 @@ html:not(.verified) body {
 }
 body {
   margin: 0;
-  background: #f5f7fa;
-  color: #172942;
+  background: light-dark(#f5f7fa, #0b1422);
+  color: light-dark(#172942, #e1ecfa);
   font:
     14px/1.5 system-ui,
     sans-serif;
   display: flex;
 }
 aside {
-  background: #10243b;
+  background: light-dark(#10243b, #0a1728);
   color: #dce7f3;
   width: 224px;
   height: 100vh;
@@ -40,7 +49,7 @@ small {
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 1.4px;
-  color: #66798e;
+  color: light-dark(#66798e, #a9bed4);
   text-transform: uppercase;
 }
 aside small {
@@ -79,7 +88,7 @@ h1 {
   margin: 6px 0;
 }
 p {
-  color: #566980;
+  color: light-dark(#566980, #a9bed4);
   margin: 4px 0 20px;
 }
 form,
@@ -100,8 +109,8 @@ input,
 select,
 button,
 textarea {
-  background: white;
-  border: 1px solid #cfd9e4;
+  background: light-dark(white, #142337);
+  border: 1px solid light-dark(#cfd9e4, #344a64);
   color: inherit;
   font: inherit;
   padding: 9px 13px;
@@ -117,7 +126,7 @@ a {
   font-weight: 600;
 }
 button:hover {
-  background: #eaf3f5;
+  background: light-dark(#eaf3f5, #213952);
 }
 button:disabled {
   opacity: 0.4;
@@ -125,7 +134,7 @@ button:disabled {
 }
 a,
 .link {
-  color: #056e78;
+  color: light-dark(#056e78, #6be5d5);
   text-decoration: none;
 }
 .link {
@@ -144,7 +153,7 @@ a,
   background: #085d55;
 }
 .danger {
-  color: #ad3636;
+  color: light-dark(#ad3636, #ff9f98);
 }
 .grow {
   flex: 1;
@@ -152,8 +161,8 @@ a,
 }
 .panel,
 dialog {
-  background: white;
-  border: 1px solid #dae2eb;
+  background: light-dark(white, #142337);
+  border: 1px solid light-dark(#dae2eb, #344a64);
   border-radius: 12px;
   overflow: auto;
   box-shadow: 0 3px 8px #19334f06;
@@ -166,12 +175,12 @@ table {
 td,
 th {
   padding: 15px;
-  border-bottom: 1px solid #e7edf3;
+  border-bottom: 1px solid light-dark(#e7edf3, #26394f);
   overflow-wrap: anywhere;
 }
 th {
-  background: #eef3f8;
-  color: #53657b;
+  background: light-dark(#eef3f8, #1b3049);
+  color: light-dark(#53657b, #a9bed4);
   font-size: 12px;
   white-space: nowrap;
 }
@@ -179,11 +188,11 @@ tr:last-child td {
   border: 0;
 }
 tbody tr:hover {
-  background: #f8fbfd;
+  background: light-dark(#f8fbfd, #213952);
 }
 mark {
-  color: #096855;
-  background: #dbf6ee;
+  color: light-dark(#096855, #6be5d5);
+  background: light-dark(#dbf6ee, #173e3f);
   border-radius: 20px;
   padding: 4px 10px;
   font-size: 12px;
@@ -207,10 +216,10 @@ code {
   overflow-wrap: anywhere;
 }
 #status {
-  color: #096855;
+  color: light-dark(#096855, #6be5d5);
 }
 #status.error {
-  color: #a72e32;
+  color: light-dark(#a72e32, #ff9f98);
 }
 [hidden] {
   display: none !important;
@@ -256,9 +265,9 @@ aside {
   margin-top: 22px;
 }
 .admincard {
-  background: white;
+  background: light-dark(white, #142337);
   padding: 22px;
-  border: 1px solid #dce4ec;
+  border: 1px solid light-dark(#dce4ec, #344a64);
   border-radius: 12px;
   overflow-wrap: anywhere;
 }
@@ -307,7 +316,7 @@ select:focus-visible {
 dialog {
   max-height: 91vh;
   overflow: auto;
-  border: 1px solid #dce4ec;
+  border: 1px solid light-dark(#dce4ec, #344a64);
   box-shadow: 0 24px 90px #10243b40;
 }
 dialog:has(#policyName) {
@@ -346,13 +355,13 @@ dialog h2 {
 }
 .metricbar span {
   flex: 1;
-  color: #52677e;
+  color: light-dark(#52677e, #a9bed4);
 }
 .gridwrap {
   overflow: auto;
-  border: 1px solid #dce4ec;
+  border: 1px solid light-dark(#dce4ec, #344a64);
   border-radius: 9px;
-  background: white;
+  background: light-dark(white, #142337);
   max-width: 100%;
   margin-block: 12px;
 }
@@ -370,8 +379,8 @@ dialog h2 {
   margin: 6px 0;
 }
 .badge {
-  background: #edf2fa;
-  color: #314b6b;
+  background: light-dark(#edf2fa, #1b3049);
+  color: light-dark(#314b6b, #c2dafa);
   border-radius: 6px;
   font-size: 12px;
   display: inline-block;
@@ -381,16 +390,16 @@ dialog h2 {
   white-space: nowrap;
 }
 .badge.group {
-  color: #4d37a4;
-  background: #eeeafe;
+  color: light-dark(#4d37a4, #d1bbff);
+  background: light-dark(#eeeafe, #30294c);
 }
 .badge.green {
-  color: #066554;
-  background: #d5f6ec;
+  color: light-dark(#066554, #6be5d5);
+  background: light-dark(#d5f6ec, #173e3f);
 }
 .badge.amber {
-  color: #864615;
-  background: #fff1dd;
+  color: light-dark(#864615, #faca85);
+  background: light-dark(#fff1dd, #473221);
 }
 .permissions {
   border: 0;
@@ -412,12 +421,12 @@ dialog h2 {
   padding: 9px;
 }
 .permissions label {
-  border: 1px solid #c9d5e0;
+  border: 1px solid light-dark(#c9d5e0, #344a64);
   flex: 1;
 }
 .permissions label:has(:checked) {
   border-color: #0a807b;
-  background: #ebfbf7;
+  background: light-dark(#ebfbf7, #173e3f);
 }
 .permissions input,
 .picker input,
@@ -426,7 +435,7 @@ dialog h2 {
   accent-color: #006d66;
 }
 .picker {
-  border: 1px solid #dce4ec;
+  border: 1px solid light-dark(#dce4ec, #344a64);
   overflow-y: auto;
   height: 180px;
   padding: 6px;
@@ -439,11 +448,11 @@ dialog h2 {
 }
 .picker label:hover,
 .picker label:has(:checked) {
-  background: #e4f5f4;
+  background: light-dark(#e4f5f4, #173e3f);
 }
 .summary {
   padding: 12px 15px;
-  background: #edf4fc;
+  background: light-dark(#edf4fc, #1b3049);
   border-left: 4px solid #4566c4;
   border-radius: 5px;
 }
@@ -457,7 +466,7 @@ dialog h2 {
 }
 .heat span {
   text-align: center;
-  color: #52677e;
+  color: light-dark(#52677e, #a9bed4);
 }
 .tile {
   height: 26px;
@@ -510,7 +519,7 @@ aside .logo {
   margin-left: 0;
 }
 #administration .gridwrap tr:hover td {
-  background: #f6fbfd;
+  background: light-dark(#f6fbfd, #213952);
 }
 .logfilters {
   display: flex;
@@ -536,11 +545,11 @@ aside .logo {
 }
 .loginfo p {
   margin: 8px 0;
-  color: #475f77;
+  color: light-dark(#475f77, #a9bed4);
 }
 .loglist {
-  background: white;
-  border: 1px solid #dce4ec;
+  background: light-dark(white, #142337);
+  border: 1px solid light-dark(#dce4ec, #344a64);
   border-radius: 12px;
 }
 .logrow {
@@ -548,7 +557,7 @@ aside .logo {
   overflow-wrap: anywhere;
 }
 .logrow + .logrow {
-  border-top: 1px solid #e7edf3;
+  border-top: 1px solid light-dark(#e7edf3, #26394f);
 }
 .logmeta {
   display: flex;
@@ -556,7 +565,7 @@ aside .logo {
   flex-wrap: wrap;
   gap: 12px;
   font-size: 13px;
-  color: #516680;
+  color: light-dark(#516680, #a9bed4);
   margin-bottom: 6px;
 }
 .logmeta span:last-child {
@@ -573,15 +582,15 @@ aside .logo {
   margin: 0 6px;
 }
 .badge.red {
-  color: #962f24;
-  background: #ffebe9;
+  color: light-dark(#962f24, #ff9f98);
+  background: light-dark(#ffebe9, #452632);
 }
 .storageBar {
   display: grid;
   gap: 4px;
   min-width: 140px;
   font-size: 13px;
-  color: #47627e;
+  color: light-dark(#47627e, #a9bed4);
 }
 .storageBar progress {
   height: 9px;
@@ -616,4 +625,90 @@ dialog.ociInspect {
   max-height: 46vh;
   margin-bottom: 16px;
   overflow: auto;
+}
+
+dialog {
+  color: light-dark(#172942, #e1ecfa);
+}
+.appearance {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+.appearance select {
+  background: #162e46;
+  color: #e0eaf6;
+  border-color: #34516f;
+  padding: 6px 8px;
+  width: auto;
+}
+#credentialNote,
+#registryAuth p,
+#example {
+  font-size: 13px;
+  line-height: 1.45;
+}
+#probeResult {
+  overflow-wrap: anywhere;
+}
+#credentialFields label {
+  margin-top: 10px;
+}
+dialog:has(#registryAuth:not([hidden])) {
+  width: min(550px, 94vw);
+}
+.chart text {
+  fill: light-dark(#52677e, #acc2da);
+}
+.chart line {
+  stroke: light-dark(#dce5ed, #324860);
+}
+.chart rect {
+  filter: brightness(var(--graph-light, 1));
+}
+html[data-theme="dark"] {
+  --heat: 78, 216, 195;
+  --graph-light: 1.4;
+}
+@media (prefers-color-scheme: dark) {
+  html[data-theme="system"] {
+    --heat: 78, 216, 195;
+    --graph-light: 1.4;
+  }
+}
+#release {
+  color: #9eb6ce;
+  font-size: 12px;
+  margin-top: 4px;
+}
+.chart rect.highlight {
+  fill: light-dark(#0c3654, #f8d375);
+  stroke: currentColor;
+  stroke-width: 1px;
+}
+.chart .chartHit:hover {
+  fill: light-dark(#15496918, #dbeaff24);
+  cursor: crosshair;
+}
+.chartReadout,
+.errorHint {
+  font-size: 13px;
+  color: light-dark(#50667b, #b2c7dc);
+  font-variant-numeric: tabular-nums;
+}
+.monitorStats {
+  grid-template-columns: repeat(auto-fit, minmax(min(165px, 100%), 1fr));
+}
+.backupEvent {
+  overflow-wrap: anywhere;
+}
+.backupEvent small {
+  display: block;
+  margin-top: 10px;
+}
+.heat .tile:hover {
+  outline: 2px solid currentColor;
 }

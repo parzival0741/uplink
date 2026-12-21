@@ -4,6 +4,7 @@ from http.server import ThreadingHTTPServer
 from threading import BoundedSemaphore
 
 ROUTES = {
+    "/theme.js": "GET",
     "/registry-tags": "GET POST",
     "/tags.js": "GET",
     "/storage": "GET POST",

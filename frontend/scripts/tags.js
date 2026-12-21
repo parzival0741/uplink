@@ -119,6 +119,11 @@ async function tagPanel(pane, rev) {
     select.add(new Option(name, name, false, name === repo));
   select.onchange = () => openTags(select.value);
   bar.append(select, el("span"));
+  if (d.remote)
+    bar.append(
+      action("Settings", () => settings(repo, "oci")),
+      action("Test upstream", () => probeRegistry(repo), "primary"),
+    );
   if (!d.remote)
     bar.append(
       action("Reindex", async () => {
@@ -354,4 +359,39 @@ async function inspectTag(repo, r, remote) {
   } catch (e) {
     message(e.message, true);
   }
+}
+
+function probeRegistry(repo) {
+  edit(
+    "Test upstream · " + repo,
+    `
+ <p>Verify the saved settings directly against a manifest. This does not change the cache.</p>
+ <label>Image or chart below the upstream namespace<input id="probeImage" placeholder="team/app" required></label>
+ <label>Tag or digest<input id="probeRef" value="latest" required></label>
+ <button type="button" id="runProbe">Test access</button>
+ <p id="probeResult" aria-live="polite"></p>`,
+    async () => {},
+    "Done",
+  );
+  const run = $("runProbe"),
+    output = $("probeResult");
+  run.onclick = async () => {
+    if (!$("editor").reportValidity()) return;
+    run.disabled = true;
+    output.textContent = "Checking upstream…";
+    try {
+      const r = await api("/registry-tags", {
+        action: "probe",
+        repo,
+        image: $("probeImage").value.trim(),
+        ref: $("probeRef").value.trim(),
+      });
+      output.className = r.ok ? "" : "danger";
+      output.textContent = r.detail;
+    } catch (e) {
+      output.textContent = e.message;
+    } finally {
+      run.disabled = false;
+    }
+  };
 }

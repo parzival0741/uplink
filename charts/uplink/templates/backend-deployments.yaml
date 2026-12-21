@@ -71,6 +71,11 @@ spec:
             {{- end }}
             {{- end }}
             {{- end }}
+            {{- if and $.Values.registryCredentialSecret (ne $role "worker") }}
+            - name: UPLINK_REGISTRY_KEY
+              valueFrom:
+                secretKeyRef: {name: {{ $.Values.registryCredentialSecret | quote }}, key: key}
+            {{- end }}
             {{- if and $.Values.replicationSecret (ne $role "transfer") }}
             - name: UPLINK_REPLICATION_KEY
               valueFrom:

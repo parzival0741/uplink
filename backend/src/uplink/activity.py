@@ -77,6 +77,12 @@ def logs(db, query):
     if category == "errors":
         where.append("(status>=400 or decisions like ? or decisions like ?)")
         args.extend(['%,"error",%', '%,"fallback",%'])
+    elif category == "4xx":
+        where.append("status between 400 and 499")
+    elif category == "5xx":
+        where.append("status>=500")
+    elif category == "backups":
+        where.append("1=0")
     elif category == "cache":
         where.append("decisions is not null")
     elif category:
@@ -92,6 +98,20 @@ def logs(db, query):
         + " order by ts desc limit 201",
         tuple(args),
     ).fetchall()
+    jobs = []
+    if category in ("", "errors", "backups") and (not repo or category == "backups"):
+        query_sql = """select j.id,started,finished,status,location,size,detail,coalesce(actor,'unknown')
+         from backup_jobs j left join backup_triggers using(id)
+         where (started>=? or finished>=? or status in ('running','queued'))"""
+        params = [args[0], args[0]]
+        if category == "errors":
+            query_sql += " and status='failed'"
+        if term:
+            query_sql += " and lower(j.id||' '||location||' '||status||' '||detail||' '||coalesce(actor,'')) like ? escape '!'"
+            params.append("%" + literal(term) + "%")
+        jobs = db.execute(
+            query_sql + " order by started desc limit 200", params
+        ).fetchall()
     remotes = []
     for name, kind, origin, offline in db.execute(
         "select repo,kind,origin,offline from sources join formats using(repo) where mode='remote' order by repo"
@@ -113,6 +133,7 @@ def logs(db, query):
     return dict(
         repos=[row[0] for row in db.execute("select repo from sources order by repo")],
         remotes=remotes,
+        jobs=jobs,
         more=len(rows) > 200,
         rows=[[*row[:8], json.loads(row[8] or "[]")] for row in rows[:200]],
     )

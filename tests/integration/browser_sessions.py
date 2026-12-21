@@ -53,6 +53,9 @@ def run():
 
             page.goto(base + "/console?next=https://invalid.example")
             assert page.url == base + "/sign-in"
+            page.select_option("#theme", "dark")
+            page.reload()
+            assert page.input_value("#theme") == "dark"
             assert basic("password") == 401
             login(page, "password")
             page.locator("#fresh").wait_for()
@@ -65,10 +68,32 @@ def run():
             assert basic("new-test-password") == 200
             login(page, "new-test-password")
             page.wait_for_url(base + "/console")
+            assert page.input_value("#theme") == "dark"
+            page.locator("#release").wait_for()
+            assert page.inner_text("#release").startswith("Uplink v")
+            with sqlite3.connect(Path(tmp) / "data/index.db") as db:
+                now = int(time.time())
+                db.execute(
+                    "insert into backup_jobs values ('fixture',?,?,'failed','daily',0,'Insufficient backup space')",
+                    (now - 31, now),
+                )
+            page.click("#metrics")
+            page.locator(".chartHit").first.hover()
+            assert page.locator(".chart rect.highlight").count() == 1
+            page.get_by_role("button", name="View 5xx logs").click()
+            assert page.get_by_label("Activity", exact=True).input_value() == "5xx"
+            page.click("#backups")
+            page.get_by_role("button", name="View backup logs").click()
+            page.locator(".backupEvent").get_by_text(
+                "Insufficient backup space"
+            ).wait_for()
+            page.click("#repos")
+            page.select_option("#theme", "light")
             page.click("#add")
             page.fill("#names", "forbidden")
             other = context.new_page()
             other.goto(base + "/")
+            assert other.input_value("#theme") == "light"
             login(other, "new-test-password")
             other.wait_for_url(base + "/console")
             page.click("#editor .primary")

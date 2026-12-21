@@ -488,7 +488,15 @@ function create(config = null, name = "", kind = "generic") {
  <label>Artifact type<select id=kind><option value=generic>Generic files</option><option value=pypi>Python · pip</option><option value=rpm>RPM · DNF</option><option value=maven>Maven · Java</option><option value=deb>Debian · APT</option><option value=oci>OCI · Docker / Helm</option></select></label>
  <label>Repository mode<select id=mode><option value=hosted>Hosted · internal uploads</option><option value=remote>Remote · cache on demand</option><option value=virtual>Virtual · combine repositories</option></select></label>
  <div id=remote hidden><label>Upstream HTTPS URL<input type=url id=origin></label>
- <p id=example></p><label><span><input type=checkbox id=offline> Cache only · skip upstream requests</span></label></div>
+ <p id=example></p>
+ <section id="registryAuth" hidden>
+ <label>Upstream authentication<select id="credentialAction"><option value="keep">Anonymous</option><option value="replace">Username and password or token</option><option value="remove">Remove saved credentials</option></select></label>
+ <div id="credentialFields" hidden>
+ <label>Registry username<input id="registryUser" maxlength="256" autocomplete="off"></label>
+ <label>Password or access token<input id="registrySecret" type="password" maxlength="4096" autocomplete="new-password"></label>
+ <p>Use a pull-only account. Saving credentials restricts local access to administrators and explicit grants. Review Policies before sharing.</p>
+ </div><p id="credentialNote"></p>
+ </section><label><span><input type=checkbox id=offline> Cache only · skip upstream requests</span></label></div>
  <div id=virtual hidden><label>Find matching repositories<input id=matchRepo placeholder="Filter by name" autocomplete=off></label><div id=candidates></div><label>Member repository names<input id=members placeholder="internal, upstream"></label><p>Use comma-separated hosted or remote names of the same format. Internal projects take priority.</p></div>
  <small id=note>Lowercase letters, numbers, dots, underscores and hyphens</small>`,
     async () => {
@@ -497,7 +505,29 @@ function create(config = null, name = "", kind = "generic") {
         $(id)
           .value.split(",")
           .map((v) => v.trim());
+      const credentialAction = $("registryAuth").hidden
+        ? "keep"
+        : $("credentialAction").value;
+      if (credentialAction !== "keep" && parse("names").length !== 1)
+        throw Error(
+          "Configure private credentials for one repository at a time.",
+        );
+      if (
+        credentialAction === "remove" &&
+        !(await ask(
+          "Remove upstream credentials? Cached data and local access restrictions will remain.",
+        ))
+      )
+        throw Error("Credentials unchanged.");
       await api("/repos", {
+        credentialAction,
+        generation: config?.generation,
+        ...(credentialAction === "replace"
+          ? {
+              registryUser: $("registryUser").value,
+              registrySecret: $("registrySecret").value,
+            }
+          : {}),
         action: editing ? "settings" : "create",
         kind: $("kind").value,
         mode,
@@ -519,6 +549,22 @@ function create(config = null, name = "", kind = "generic") {
   $("offline").checked = !!config?.offline;
   for (const id of ["kind", "names", "mode", "origin"])
     $(id).disabled = editing;
+  const auth = $("credentialAction"),
+    saved = !!config?.credentialSet;
+  const available =
+    (config?.keyAvailable ?? "__REGISTRY_KEY__" === "on") &&
+    window.isSecureContext;
+  auth.options[0].textContent = saved ? "Keep saved credentials" : "Anonymous";
+  auth.options[1].disabled = !available;
+  if (saved) auth.options[1].textContent = "Replace saved credentials";
+  else auth.options[2].remove();
+  $("credentialNote").textContent = !available
+    ? window.isSecureContext
+      ? "Private access needs registryCredentialSecret in Helm."
+      : "Switch to HTTPS to enter credentials."
+    : saved
+      ? "Credentials saved. Use Cache → Test upstream to verify access."
+      : "Docker Hub accepts a username and a read-only access token.";
   let searchRevision = 0;
   async function candidates() {
     const revision = ++searchRevision;
@@ -568,11 +614,20 @@ function create(config = null, name = "", kind = "generic") {
     $("mode").disabled = generic || editing;
     const mode = $("mode").value;
     for (const id of ["remote", "virtual"]) $(id).hidden = id !== mode;
+    $("registryAuth").hidden = !(docker && mode === "remote");
+    if ($("registryAuth").hidden) auth.value = "keep";
+    const replace = auth.value === "replace";
+    $("credentialFields").hidden = !replace;
+    $("registryUser").required = $("registrySecret").required = replace;
+    if (!replace) {
+      $("registryUser").value = "";
+      $("registrySecret").value = "";
+    }
     candidates();
     $("origin").required = mode === "remote";
     $("members").required = mode === "virtual";
     $("example").textContent = docker
-      ? "HTTPS registry root or namespace, e.g. https://registry-1.docker.io/library/ · Anonymous pulls only. Cached tags refresh after five minutes."
+      ? "HTTPS registry root or namespace, e.g. https://registry-1.docker.io/library/. Cached tags refresh after five minutes."
       : $("kind").value === "pypi"
         ? "Use the Simple index root, e.g. https://pypi.org/simple/"
         : "Use a repository root containing repodata/repomd.xml.";
@@ -580,7 +635,7 @@ function create(config = null, name = "", kind = "generic") {
       ? "To change upstream identity, create a new remote."
       : "Names must begin with a lowercase letter or number.";
   }
-  $("kind").onchange = $("mode").onchange = sync;
+  auth.onchange = $("kind").onchange = $("mode").onchange = sync;
   sync();
 }
 async function change(action) {
@@ -715,7 +770,7 @@ api("/me")
     document.documentElement.classList.add("verified");
     role = r;
     admin = r === "admin";
-    $("profile").textContent = name + " · " + r;
+    $("identity").textContent = name + " · " + r;
     $("adminnav").hidden = !admin;
     go("repos");
   })

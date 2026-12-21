@@ -30,6 +30,7 @@ def start(role, port):
                 not in ("PASSWORD_FILE", "TOKEN_FILE", "UPLINK_TOKEN", "UPLINK_MIRROR")
             },
             UPLINK_ROLE=role,
+            UPLINK_REGISTRY_KEY="12" * 32,
             PORT=str(port),
             UPLINK_PASSWORD="temporary",
             UPLINK_SECURE_COOKIE="false",
@@ -155,6 +156,32 @@ try:
         page.click("#integrations")
         page.get_by_text("LDAP over TLS").wait_for()
         page.click("#repos")
+        click("+ Create repositories")
+        page.fill("#names", "registry-lab")
+        page.select_option("#kind", "oci")
+        page.select_option("#mode", "remote")
+        page.fill("#origin", "https://example.org/team/")
+        page.select_option("#credentialAction", "replace")
+        page.fill("#registryUser", "test-reader")
+        page.fill("#registrySecret", "test-only-token")
+        page.check("#offline")
+        click("Create")
+        page.locator("tr", has_text="registry-lab").get_by_role(
+            "button", name="Settings", exact=True
+        ).click()
+        assert page.input_value("#registrySecret") == ""
+        assert page.input_value("#credentialAction") == "keep"
+        click("Cancel")
+        response = request(18084, "/sources?repo=registry-lab")
+        assert (
+            json.loads(response)["credentialSet"] and b"test-only-token" not in response
+        )
+        request(
+            18081,
+            "/registry-tags?repo=registry-lab",
+            auth="qa:testing-test",
+            expected=403,
+        )
         click("+ Create repositories")
         page.fill("#names", "python-lab")
         page.select_option("#kind", "pypi")

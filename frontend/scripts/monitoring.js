@@ -25,6 +25,40 @@ function graph(title, points, color, unit, first, step) {
   };
   for (const y of [10, 60, 110])
     node("line", { x1: 2, x2: 508, y1: y, y2: y, stroke: "#dce5ed" });
+  const readout = el(
+    "div",
+    "Hover or use arrow keys to inspect a time interval.",
+    "chartReadout",
+  );
+  let current = -1;
+  const bars = [];
+  function highlight(i) {
+    if (current >= 0) bars[current].classList.remove("highlight");
+    current = i;
+    if (i < 0) {
+      readout.textContent =
+        "Hover or use arrow keys to inspect a time interval.";
+      return;
+    }
+    bars[i].classList.add("highlight");
+    readout.textContent =
+      stamp((first + i) * step) + " UTC · " + points[i].toFixed(2) + " " + unit;
+  }
+  svg.setAttribute("tabindex", "0");
+  svg.onkeydown = (e) => {
+    if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+    e.preventDefault();
+    highlight(
+      Math.max(
+        0,
+        Math.min(
+          points.length - 1,
+          current + (e.key === "ArrowRight" ? 1 : -1),
+        ),
+      ),
+    );
+  };
+  svg.onpointerleave = svg.onblur = () => highlight(-1);
   points.forEach((v, i) => {
     const w = 506 / points.length,
       h = (100 * v) / Math.max(0.001, peak);
@@ -36,10 +70,21 @@ function graph(title, points, color, unit, first, step) {
       fill: color,
       rx: 1.5,
     });
+    bars.push(col);
+    const hit = node("rect", {
+      class: "chartHit",
+      x: 2 + i * w,
+      y: 6,
+      width: w,
+      height: 106,
+      fill: "transparent",
+    });
+    hit.onpointerenter = () => highlight(i);
+    hit.onclick = () => highlight(i);
     const tip = document.createElementNS(svg.namespaceURI, "title");
     tip.textContent =
       stamp((first + i) * step) + " UTC · " + v.toFixed(2) + " " + unit;
-    col.append(tip);
+    hit.append(tip);
   });
   for (const idx of [0, Math.floor(points.length / 2), points.length - 1])
     node(
@@ -54,7 +99,7 @@ function graph(title, points, color, unit, first, step) {
       },
       stamp((first + idx) * step).slice(-5),
     );
-  card.append(svg);
+  card.append(svg, readout);
   return card;
 }
 async function monitoring(pane, rev) {
@@ -95,7 +140,7 @@ async function monitoring(pane, rev) {
     el("span", "UTC · " + step / 60 + " min buckets"),
     action("Refresh", load),
   );
-  const stat = el("div", "", "stats"),
+  const stat = el("div", "", "stats monitorStats"),
     cards = el("div", "", "charts");
   const sum = (i) => d.series.reduce((total, r) => total + Number(r[i]), 0);
   const pods = new Map(),
@@ -119,18 +164,35 @@ async function monitoring(pane, rev) {
     if (cap)
       memory.set(bucket, Math.max(memory.get(bucket) || 0, (100 * used) / cap));
   }
-  for (const [name, value] of [
+  for (const [name, value, filter, description] of [
     ["Requests", sum(1).toLocaleString()],
     [
-      "4xx / 5xx",
-      (sum(2) - sum(6)).toLocaleString() + " / " + sum(6).toLocaleString(),
+      "Client errors · 4xx",
+      (sum(2) - sum(6)).toLocaleString(),
+      "4xx",
+      "Invalid, denied or missing requests",
+    ],
+    [
+      "Server errors · 5xx",
+      sum(6).toLocaleString(),
+      "5xx",
+      "Service or upstream failures",
     ],
     ["File traffic", size(sum(3))],
     ["Mean latency", Math.round(sum(4) / Math.max(sum(1), 1)) + " ms"],
   ]) {
-    const a = el("section", "", "admincard");
-    a.append(el("small", name), el("h2", value));
-    stat.append(a);
+    const card = el("section", "", "admincard");
+    card.append(el("small", name), el("h2", value));
+    if (filter)
+      card.append(
+        el("div", description, "errorHint"),
+        action(
+          "View " + filter + " logs",
+          () => openLogs(filter, windowHours),
+          "link",
+        ),
+      );
+    stat.append(card);
   }
   function series(fn) {
     return buckets.map((i) => fn(samples.get(i) || [i, 0, 0, 0, 0, 0, 0]));
@@ -195,7 +257,7 @@ async function monitoring(pane, rev) {
     el("h2", "File downloads by identity"),
     el(
       "p",
-      "Last 24 hours · UTC. Darker cells indicate more downloads. Hover for counts.",
+      "Last 24 hours · UTC. Stronger colors indicate more downloads. Hover for counts.",
     ),
   );
   const hits = new Map(d.heat.map(([a, t, n]) => [a + "|" + t, n])),
@@ -217,8 +279,8 @@ async function monitoring(pane, rev) {
       b.title = person + " · " + stamp(t * 3600) + " · " + n + " downloads";
       b.setAttribute("aria-label", b.title);
       b.style.background = n
-        ? "rgba(0,117,112," + (0.2 + 0.8 * Math.sqrt(n / max)) + ")"
-        : "#e9eef5";
+        ? "rgba(var(--heat,0,117,112)," + (0.2 + 0.8 * Math.sqrt(n / max)) + ")"
+        : "light-dark(#e9eef5,#26394f)";
       map.append(b);
     }
   }
@@ -245,12 +307,22 @@ async function monitoring(pane, rev) {
   );
 }
 
+function openLogs(filter, hours) {
+  monitorTab = "Logs";
+  Object.assign(logQuery, { filter, hours: String(hours), repo: "", q: "" });
+  administration("metrics");
+}
+function backupDetail(note) {
+  return note.startsWith("BrokenPipeError")
+    ? "Encryption pipe closed early. Check destination capacity and key access. This older run did not retain the GPG exit reason."
+    : note;
+}
 let monitorTab = "Overview";
 const logQuery = { hours: "24", repo: "", filter: "", q: "" };
 
 async function logPanel(pane, rev) {
   $("hint").textContent =
-    "Request history and remote cache activity · Last 24 hours available";
+    "HTTP requests, cache decisions and backup jobs · Last 24 hours available";
   const data = await api("/metrics?view=logs&" + new URLSearchParams(logQuery));
   if (rev !== version) return;
   const form = el("form", "", "logfilters");
@@ -262,6 +334,8 @@ async function logPanel(pane, rev) {
     input.value = logQuery[key];
     input.onchange = () => {
       logQuery[key] = input.value;
+      if (key === "filter" && input.value === "backups") logQuery.repo = "";
+      if (key === "repo" && logQuery.filter === "backups") logQuery.filter = "";
       form.requestSubmit();
     };
     field.append(input);
@@ -272,7 +346,10 @@ async function logPanel(pane, rev) {
     ...data.repos.map((name) => [name, name]),
   ]);
   choose("filter", "Activity", [
-    ["", "All requests"],
+    ["", "All activity"],
+    ["backups", "Backup jobs"],
+    ["4xx", "Client errors · 4xx"],
+    ["5xx", "Server errors · 5xx"],
     ["cache", "Cache decisions"],
     ["errors", "Errors and fallbacks"],
   ]);
@@ -295,6 +372,52 @@ async function logPanel(pane, rev) {
     load();
   };
   pane.append(form);
+  if (data.jobs.length || logQuery.filter === "backups") {
+    pane.append(el("h2", "Backup jobs"));
+    if (!data.jobs.length)
+      pane.append(
+        el(
+          "p",
+          "No matching backup jobs in this time range. Open Backups for earlier runs.",
+        ),
+      );
+    for (const [
+      id,
+      t,
+      end,
+      status,
+      location,
+      bytes,
+      note,
+      actor,
+    ] of data.jobs.slice(0, logQuery.filter === "backups" ? 200 : 5)) {
+      const row = el("article", "", "admincard backupEvent");
+      row.append(
+        badge(
+          status,
+          status === "failed"
+            ? "red"
+            : status === "complete"
+              ? "green"
+              : "amber",
+        ),
+        " ",
+        el("strong", "Backup · " + location),
+        el(
+          "p",
+          stamp(t) +
+            " UTC · " +
+            actor +
+            " · " +
+            (end ? end - t + " s · " + size(bytes) : "In progress"),
+        ),
+        el("div", backupDetail(note)),
+        el("small", "Job " + id),
+      );
+      pane.append(row);
+    }
+    if (logQuery.filter === "backups") return;
+  }
   const remote = data.remotes.find((r) => r.name === logQuery.repo);
   const paused = data.remotes.filter((r) => r.offline);
   if (remote) {
@@ -359,7 +482,7 @@ async function logPanel(pane, rev) {
       card.append(check, feedback);
     }
     pane.append(card);
-  } else if (!logQuery.repo && paused.length) {
+  } else if (!logQuery.repo && !logQuery.filter && paused.length) {
     const card = el("div", "", "admincard loginfo");
     card.append(
       el("strong", "Cache only · Upstream requests disabled"),

@@ -85,7 +85,12 @@ async function backupPanel(pane, rev) {
     configure,
     run,
   );
-  pane.append(card, el("h2", "Recent runs"), action("Refresh", load));
+  pane.append(
+    card,
+    el("h2", "Recent runs"),
+    action("Refresh", load),
+    action("View backup logs", () => openLogs("backups", 24)),
+  );
   if (!jobs.length) pane.append(el("p", "No backups have run yet."));
   else
     pane.append(
@@ -96,7 +101,7 @@ async function backupPanel(pane, rev) {
           badge(status, status === "complete" ? "green" : "amber"),
           folder,
           size(bytes),
-          el("code", note),
+          el("code", backupDetail(note)),
         ]),
       ),
     );

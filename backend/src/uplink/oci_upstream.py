@@ -1,4 +1,4 @@
-"""Anonymous OCI v2 fetches. Never forward a client's registry credentials."""
+"""Authenticated and anonymous OCI v2 fetches. Never forward a client's registry credentials."""
 
 import http.client
 import json
@@ -56,7 +56,7 @@ def get(url, headers):
         conn.close()
 
 
-def bearer(base, image, challenge):
+def bearer(base, image, challenge, authorization=None):
     if not challenge.lower().startswith("bearer "):
         raise Invalid("Upstream requires credentials")
     params = dict(re.findall(r'(\w+)="([^"]*)"', challenge))
@@ -73,7 +73,9 @@ def bearer(base, image, challenge):
     query = urlencode(
         dict(service=params.get("service", ""), scope="repository:" + image + ":pull")
     )
-    with get(realm + "?" + query, {}) as r:
+    with get(
+        realm + "?" + query, {"Authorization": authorization} if authorization else {}
+    ) as r:
         if r.status != 200:
             raise Invalid("Registry token refused")
         try:
@@ -87,7 +89,7 @@ def bearer(base, image, challenge):
 
 
 @contextmanager
-def fetch(url, image, kind, ref):
+def fetch(url, image, kind, ref, authorization=None):
     base = origin(url)
     name = (base.path.strip("/") + "/" + image).strip("/")
     target = "https://" + base.netloc + "/v2/" + name + "/" + kind + "/" + ref
@@ -100,9 +102,13 @@ def fetch(url, image, kind, ref):
             if r.status == 404:
                 raise Missing
             if r.status == 401 and not attempt:
-                headers["Authorization"] = "Bearer " + bearer(
-                    base, name, r.getheader("WWW-Authenticate", "")
-                )
+                challenge = r.getheader("WWW-Authenticate", "")
+                if challenge.lower().startswith("basic ") and authorization:
+                    headers["Authorization"] = authorization
+                else:
+                    headers["Authorization"] = "Bearer " + bearer(
+                        base, name, challenge, authorization
+                    )
                 continue
             if r.status in (302, 307, 308) and kind == "blobs":
                 target = urljoin(target, r.getheader("Location", ""))

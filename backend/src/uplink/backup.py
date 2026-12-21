@@ -1,6 +1,9 @@
 """Single scheduler on the mirror worker. Online catalog snapshot and encrypted volumes."""
 
 import json
+import errno
+import hashlib
+import shutil
 import os
 import re
 import subprocess
@@ -17,6 +20,7 @@ from uplink.policies import Conflict
 SCHEMA = """
 create table if not exists backup_config(id integer primary key,rev integer,settings text,slot bigint);
 insert into backup_config values(1,0,'{}',0) on conflict do nothing;
+create table if not exists backup_triggers(id text primary key,actor text);
 create table if not exists backup_jobs(id text primary key,started bigint,finished bigint,status text,location text,size bigint,detail text);
 """
 ROOT = Path("/backups")
@@ -41,18 +45,20 @@ def state(db):
     )
 
 
-def queue(db, location):
+def queue(db, location, actor="scheduler"):
     if db.execute(
         "select 1 from backup_jobs where status in ('running','queued')"
     ).fetchone():
         raise Conflict
+    uid = uuid.uuid4().hex
+    db.execute("insert into backup_triggers values(?,?)", (uid, actor))
     db.execute(
         "insert into backup_jobs values(?,?,0,'queued',?,0,'')",
-        (uuid.uuid4().hex, int(time.time()), location),
+        (uid, int(time.time()), location),
     )
 
 
-def update(db, body):
+def update(db, body, actor="admin"):
     if os.getenv("UPLINK_BACKUP") != "1":
         raise ValueError
     if not db.execute(
@@ -60,7 +66,7 @@ def update(db, body):
     ).rowcount:
         raise Conflict
     if body["action"] == "run":
-        queue(db, settings(db)["location"])
+        queue(db, settings(db)["location"], actor)
         return True
     if body["action"] != "save":
         raise ValueError
@@ -95,7 +101,32 @@ def due(cfg, now):
     return now - (now - offset) % period
 
 
-def add_tree(tar, folder, label):
+class BackupError(Exception):
+    """Only application-authored, credential-free descriptions may reach the UI."""
+
+
+def failure(exc):
+    if isinstance(exc, BackupError):
+        return str(exc)
+    if isinstance(exc, OSError):
+        if exc.errno in (errno.ENOSPC, errno.EDQUOT):
+            return (
+                "Backup volume is full or its quota was reached. Increase free space."
+            )
+        if exc.errno in (errno.EACCES, errno.EROFS, errno.EPERM):
+            return "Storage permissions prevented backup. Check worker access to volumes and key."
+        if exc.errno == errno.ENOENT:
+            return (
+                "Required file missing. Check package storage, mirror and backup key."
+            )
+    if isinstance(exc, subprocess.CalledProcessError):
+        return f"Catalog export failed (pg_dump exit {exc.returncode}). Check PostgreSQL connectivity and permissions."
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return "Catalog export timed out."
+    return type(exc).__name__ + " during backup. Check worker diagnostics."
+
+
+def tree(folder):
     if not folder.is_dir():
         return
     for base, dirs, files in os.walk(folder):
@@ -103,16 +134,81 @@ def add_tree(tar, folder, label):
         for name in files:
             path = Path(base, name)
             if (
-                path.name.startswith(".blob-")
-                or path.is_symlink()
-                or not path.is_file()
+                not name.startswith(".blob-")
+                and not path.is_symlink()
+                and path.is_file()
             ):
-                continue
-            tar.add(
-                path,
-                arcname=str(Path(label) / path.relative_to(folder)),
-                recursive=False,
-            )
+                yield path
+
+
+def add_tree(tar, folder, label, copies=None):
+    for path in tree(folder):
+        rel = path.relative_to(folder)
+        if copies and rel in copies:
+            # Emit a zero-byte reference, never a link to the live filesystem.
+            tar.addfile(tarfile.TarInfo(str(Path("mirror-copy") / rel)))
+        else:
+            tar.add(path, arcname=str(Path(label) / rel), recursive=False)
+
+
+def required_space(db, data, mirror, dump):
+    # Every digest in the catalog snapshot is archived once before mirror entries.
+    total, largest, count = (
+        db.execute("""select cast(coalesce(sum(n),0) as bigint),coalesce(max(n),0),count(*) from (
+        select digest,max(bytes) as n from (
+          select digest,bytes from file_life union all select digest,bytes from discarded_files
+        ) objects group by digest
+    ) sizes""").fetchone()
+    )
+    total += dump.stat().st_size + 2048 * (count + 1)
+    if blobs.mode() != "filesystem":
+        total += largest
+    for sub in ("registry", "origins"):
+        total += sum(p.stat().st_size + 2048 for p in tree(data / sub))
+    copies = set()
+    for path in tree(mirror):
+        rel = path.relative_to(mirror)
+        total += 2048
+        if (
+            len(rel.parts) == 2
+            and re.fullmatch("[0-9a-f]{64}", path.name)
+            and db.execute(
+                "select 1 from files where digest=? union all select 1 from discarded_files where digest=? limit 1",
+                (path.name, path.name),
+            ).fetchone()
+        ):
+            with path.open("rb") as f:
+                if hashlib.file_digest(f, "sha256").hexdigest() != path.name:
+                    raise BackupError(
+                        "Mirror checksum mismatch. Verify the local mirror before retrying."
+                    )
+            copies.add(rel)
+        else:
+            total += path.stat().st_size
+    return total + (16 << 20), copies
+
+
+def preflight(required, free):
+    if required > free:
+        raise BackupError(
+            f"Insufficient backup space. Estimated {required / 2**30:.2f} GiB required, {free / 2**30:.2f} GiB free. Previous backups are retained until the new snapshot succeeds."
+        )
+
+
+def encryption_error(code, log):
+    log.seek(0)
+    message = log.read(65536).lower()
+    if b"no space left" in message or b"quota exceeded" in message:
+        return BackupError(
+            "Encryption stopped because backup storage is full or over quota."
+        )
+    if b"permission denied" in message or b"passphrase" in message:
+        return BackupError(
+            "Encryption failed. Check access to the backup key and destination."
+        )
+    return BackupError(
+        f"Encryption process stopped (GPG exit {code}). Check backup capacity, key and worker memory."
+    )
 
 
 def links(root):
@@ -147,6 +243,7 @@ def archive(connect, data, mirror, dest):
             "oci_graph",
             "oci_scans",
             "backup_jobs",
+            "backup_triggers",
             "observations",
             "samples",
         )
@@ -170,6 +267,9 @@ def archive(connect, data, mirror, dest):
             check=True,
             timeout=3600,
         )
+        required, copies = required_space(db, data, mirror, dump)
+        preflight(required, shutil.disk_usage(dest.parent).free)
+        mirrored = {p.name for p in copies}
         previous = links(data)
         encrypted = Path(scratch, "snapshot.gpg")
         cmd = [
@@ -190,27 +290,49 @@ def archive(connect, data, mirror, dest):
             "-o",
             str(encrypted),
         ]
-        with subprocess.Popen(cmd, stdin=subprocess.PIPE) as proc:
-            with proc.stdin, tarfile.open(mode="w|", fileobj=proc.stdin) as tar:
-                tar.add(dump, arcname="catalog.dump")
-                with db.cursor(name="captured") as cur:
-                    cur.execute(
-                        "select digest from files union select digest from discarded_files"
-                    )
-                    for (digest,) in cur:
-                        if not re.fullmatch("[0-9a-f]{64}", digest):
-                            raise ValueError
-                        with blobs.materialize(
-                            data, digest, scratch=dest.parent
-                        ) as source:
-                            tar.add(source, arcname="data/" + digest)
-                for folder in ("origins", "registry"):
-                    add_tree(tar, data / folder, "data/" + folder)
-                add_tree(tar, mirror, "mirror")
+        with (
+            tempfile.TemporaryFile(dir=scratch) as errors,
+            subprocess.Popen(
+                cmd,
+                stdin=subprocess.PIPE,
+                stderr=errors,
+                env=dict(os.environ, LC_ALL="C"),
+            ) as proc,
+        ):
+            try:
+                with proc.stdin, tarfile.open(mode="w|", fileobj=proc.stdin) as tar:
+                    tar.add(dump, arcname="catalog.dump")
+                    with db.cursor(name="captured") as cur:
+                        cur.execute(
+                            "select digest from files union select digest from discarded_files"
+                        )
+                        for (digest,) in cur:
+                            if not re.fullmatch("[0-9a-f]{64}", digest):
+                                raise ValueError
+                            with blobs.materialize(
+                                data, digest, scratch=dest.parent
+                            ) as source:
+                                if digest in mirrored:
+                                    with source.open("rb") as f:
+                                        if (
+                                            hashlib.file_digest(f, "sha256").hexdigest()
+                                            != digest
+                                        ):
+                                            raise BackupError(
+                                                "Stored blob checksum mismatch. Mirror retained independently. Verify storage before retrying."
+                                            )
+                                tar.add(source, arcname="data/" + digest)
+                    for folder in ("origins", "registry"):
+                        add_tree(tar, data / folder, "data/" + folder)
+                    add_tree(tar, mirror, "mirror", copies)
+            except BrokenPipeError:
+                raise encryption_error(proc.wait(), errors) from None
             if proc.wait() != 0:
-                raise RuntimeError("encryption")
+                raise encryption_error(proc.returncode, errors)
         if links(data) != previous:
-            raise RuntimeError("registry changed")
+            raise BackupError(
+                "Registry tags changed during the snapshot. Retry during a quiet period."
+            )
         with encrypted.open("rb") as f:
             os.fsync(f.fileno())
         encrypted.rename(dest)
@@ -260,8 +382,8 @@ def tick(connect, data, mirror):
                         "update backup_jobs set status='expired' where id=?", (key,)
                     )
     except Exception as exc:
-        detail = type(exc).__name__ + " — check worker logs"
-        print("Backup failed", type(exc).__name__, flush=True)
+        detail = failure(exc)
+        print("Backup", uid, "failed", detail, flush=True)
     with closing(connect()) as db, db:
         db.execute(
             "update backup_jobs set status=?,detail=?,size=?,finished=? where id=?",
@@ -272,7 +394,8 @@ def tick(connect, data, mirror):
 def run(connect, data, mirror):
     with closing(connect()) as db, db:
         db.execute(
-            "update backup_jobs set status='failed',detail='Worker restarted' where status='running'"
+            "update backup_jobs set status='failed',finished=?,detail='Worker restarted' where status='running'",
+            (int(time.time()),),
         )
     while True:
         try:

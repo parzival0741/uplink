@@ -137,3 +137,13 @@ Upgraded the isolated PostgreSQL k0s installation from 0.13 with the HTTPS fixtu
 On the local [synthetic SQLite fixture](../tests/integration/oci_inventory.py), 5,000 tags across 50 images pointed at a single manifest. Reading the first 100 rows took a median 270.8 ms over five live scans and 1.0 ms over 20 indexed reads. Initial indexing took 277.5 ms. These are local function timings excluding HTTP, PostgreSQL, concurrent writes and diverse layer graphs. They do not predict production throughput.
 
 The local regression run passed 42 unit and HTTP tests, three chart tests, strict Helm lint and session browser checks.
+
+## 0.15 registry credentials, offline delivery and backups
+
+The k0s TLS pilot pulled hello-world:latest from the public Docker Hub library namespace and runtime:stable from a password-protected Distribution 3 registry. The private upstream refused anonymous requests. Chromium created both remotes, saved credentials, tested the live manifest, confirmed that a replacement with a wrong password failed with 401, removed the identity, and restored a working credential. A Docker Hub account token was not used. Basic-to-Bearer credential exchange was tested with simulated responses.
+
+For the offline test the private registry was stopped, the Docker Hub API and token host resolved to loopback in the isolated transfer pods, and both remotes were set to cache-only. A fresh containerd 2.3.8 daemon with an empty content store pulled and ran both Linux amd64 images. All seven SHA-256 values matched the online pass, covering the Hub index, both manifests, configs and layers. This test does not establish offline coverage for other platforms.
+
+On the review installation a failed manual snapshot had only a broken pipe diagnostic. Its package and mirror alone required 10.5 GiB of uncompressed archive data on a shared volume with about 9.4 GiB available at investigation. Original GPG stderr was unavailable. After duplicate handling the retry produced a 5,825,062,778-byte encrypted archive. Streaming decryption verified archive integrity, a catalog dump, the SHA-256 of the 5.25 GiB artifact and a mirror reference. Separate unit tests restored independent copies. No full live cluster restoration was performed for this snapshot.
+
+Local regression checks passed 50 unit and HTTP tests, three chart tests, strict Helm lint and browser checks.

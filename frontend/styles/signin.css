@@ -1,3 +1,12 @@
+html {
+  color-scheme: light dark;
+}
+html[data-theme="light"] {
+  color-scheme: light;
+}
+html[data-theme="dark"] {
+  color-scheme: dark;
+}
 * {
   box-sizing: border-box;
 }
@@ -8,12 +17,12 @@ body {
   place-items: center;
   background:
     radial-gradient(ellipse at top left, #15485a, transparent 65%), #0e2037;
-  color: #132b43;
+  color: light-dark(#132b43, #e1ecfa);
   font: 15px/1.5 system-ui;
 }
 main {
   width: min(410px, 92vw);
-  background: white;
+  background: light-dark(white, #142337);
   padding: 36px;
   border-radius: 16px;
   box-shadow: 0 20px 60px #04112150;
@@ -33,7 +42,7 @@ h1 {
 }
 p {
   margin: 4px 0 22px;
-  color: #50667b;
+  color: light-dark(#50667b, #a9bed4);
 }
 label {
   display: block;
@@ -48,7 +57,7 @@ button {
   padding: 12px;
   font: inherit;
   margin-top: 6px;
-  border: 1px solid #bbcbd7;
+  border: 1px solid light-dark(#bbcbd7, #344a64);
 }
 input:focus {
   outline: 2px solid #168778;
@@ -68,7 +77,7 @@ button:disabled {
   opacity: 0.55;
 }
 #notice {
-  color: #a63225;
+  color: light-dark(#a63225, #ff9f98);
   margin-top: 12px;
 }
 [hidden] {
@@ -77,10 +86,28 @@ button:disabled {
 select {
   font: inherit;
   padding: 11px;
-  border: 1px solid #bbcbd7;
+  border: 1px solid light-dark(#bbcbd7, #344a64);
   border-radius: 7px;
-  background: white;
+  background: light-dark(white, #142337);
   color: inherit;
   width: 100%;
   margin-top: 6px;
+}
+
+.appearance {
+  float: right;
+  margin: 0;
+  width: auto;
+}
+.appearance select {
+  padding: 5px 8px;
+  margin: 0;
+  font-size: 13px;
+}
+input {
+  background: light-dark(white, #0e1a2c);
+  color: inherit;
+}
+b {
+  color: light-dark(#08786b, #62dfcc);
 }

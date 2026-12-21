@@ -55,3 +55,7 @@ Delivered [OCI tag protection and recovery](OCI.md#tag-lifecycle), per-image ret
 ## 0.14 inventory and cache inspection
 
 [Inspect](OCI.md#inspecting-registry-storage) shows indexed hosted tag dependencies and shared bytes. Check cache detects missing remote descriptors. Follow up with signed referrers, cloud layer inspection, verified platform priming, multi-node inventory benchmarks and a separately reviewed registry reclamation plan.
+
+## 0.15 private registries and operator visibility
+
+Delivered [private upstream credentials](OCI.md#private-registry-credentials), live probes, appearance controls, backup diagnostics, duplicate mirror handling and interactive monitoring. Follow up with external registry token service allowlists, key rewrapping and off-site backup replication.

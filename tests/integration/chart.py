@@ -29,6 +29,7 @@ class Chart(unittest.TestCase):
                         )
                     if registry:
                         flags.append("oci.enabled=true")
+                        flags.append("registryCredentialSecret=test-key")
                     result = render(*flags)
                     self.assertEqual(result.returncode, 0, result.stderr)
                     objects = list(yaml.safe_load_all(result.stdout))
@@ -66,6 +67,10 @@ class Chart(unittest.TestCase):
                             self.assertIn("ALL", sc["capabilities"]["drop"])
                         c = pod["containers"][0]
                         env = {e["name"] for e in c.get("env", [])}
+                        self.assertEqual(
+                            "UPLINK_REGISTRY_KEY" in env,
+                            registry and name in ("lab-api", "lab-transfer"),
+                        )
                         mounts = {m["name"]: m for m in c.get("volumeMounts", [])}
                         self.assertEqual(
                             "UPLINK_PASSWORD" in env,

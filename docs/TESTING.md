@@ -8,11 +8,11 @@ Use a fresh disposable PostgreSQL database only. The test writes example users, 
 
 ## Request coverage
 
-[The HTTP allowlist](../backend/src/uplink/http_policy.py) has 34 exact routes and six path prefixes. [The endpoint suite](../tests/unit/test_http.py) starts a real loopback listener with a temporary database. Its inventory check fails when a route is added without a matching test case. Every listed route gets an unsupported-method check. Expectations vary with the operation.
+[The HTTP allowlist](../backend/src/uplink/http_policy.py) has 35 exact routes and six path prefixes. [The endpoint suite](../tests/unit/test_http.py) starts a real loopback listener with a temporary database. Its inventory check fails when a route is added without a matching test case. Every listed route gets an unsupported-method check. Expectations vary with the operation.
 
 | Surface | Automated checks |
 |---|---|
-| GET /, /sign-in, /console, /ready, twelve static assets | Exact status, fixed redirects and response headers |
+| GET /, /sign-in, /console, /ready, thirteen static assets | Exact status, fixed redirects and response headers |
 | POST /session, /logout | Malformed or anonymous requests, password rotation, tab replacement, expiry and logout through Chromium |
 | GET /me, /repos, /artifacts, /inventory | Anonymous denial and reader success |
 | GET /replication, /metrics, /backups, /rules, /users, /access, /sources, /policies, /groups, /integrations | Admin success, anonymous denial and both reader and writer denial |
@@ -39,3 +39,5 @@ The lifecycle suite races two writers against one quota, checks stale previews a
 The registry suite covers protected, retired and restored names, frozen repositories, automatic per-image selection, stale previews, virtual shadowing, paginated tag lists and fallback to full blob uploads. The browser integration opens Registry tags. The HTTP suite checks anonymous, reader, writer and administrator access to /registry-tags.
 
 For OCI cache and inventory coverage run the unit suite with test_oci_cache.py and test_oci_index.py. The optional synthetic timing fixture runs with `PYTHONPATH=backend/src python tests/integration/oci_inventory.py`. It creates temporary directories, uses SQLite, and reports median milliseconds for the first 100 rows before and after indexing.
+
+The 0.15 tests exercise registry credential rotation, key and origin binding, redirect isolation, token pull scope, cache-only probes and local authorization. Browser checks cover theme persistence, highlighted columns, HTTP error filters, backup logs and credential masking. The backup suite tests capacity errors, sanitization, mirror checksum failures and independent restored mirror files.
