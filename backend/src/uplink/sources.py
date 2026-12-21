@@ -106,7 +106,13 @@ def artifacts(db, items, after, search):
     result = {}
     for repo, _ in items:
         for path, digest, metadata in db.execute(
-            "select path,digest,metadata from files where repo=? and path>? and path like ? order by path limit 101",
+            # Page on the primary key first. PostgreSQL can reject nonmatches
+            # using the index before fetching potentially large metadata rows.
+            """select f.path,f.digest,f.metadata from
+               (select repo,path from files where repo=? and path>? and path like ?
+                order by path limit 101) matches
+               join files f on f.repo=matches.repo and f.path=matches.path
+               order by f.path""",
             (repo, after, "%" + search + "%"),
         ):
             result.setdefault(path, [path, digest, json.loads(metadata)])

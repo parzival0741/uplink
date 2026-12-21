@@ -1,6 +1,6 @@
 # Build and publish both images before installing.
-image: uplink:0.16.0-alpha.3
-webImage: uplink-web:0.16.0-alpha.3
+image: uplink:0.16.0-alpha.5
+webImage: uplink-web:0.16.0-alpha.5
 
 # Pre-created Secret and PVC names in the release namespace.
 existingSecret: uplink-config
@@ -13,6 +13,9 @@ workerMode: combined
 
 # Scale each HTTP tier independently.
 maxConnections: 32
+# PostgreSQL sessions per backend process, including telemetry.
+databaseConnections: 12
+transferNodeSelector: {}
 replicas:
   web: 2
   api: 2

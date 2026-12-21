@@ -37,9 +37,9 @@ Run from a checkout with Docker, Make, kubectl and Helm. Set REGISTRY to a regis
 export REGISTRY=registry.example.org/team
 make push REGISTRY="$REGISTRY"
 make package
-helm upgrade --install uplink ./uplink-0.16.0-alpha.3.tgz \
-  --set-string image="$REGISTRY/uplink:0.16.0-alpha.3" \
-  --set-string webImage="$REGISTRY/uplink-web:0.16.0-alpha.3" --wait
+helm upgrade --install uplink ./uplink-0.16.0-alpha.5.tgz \
+  --set-string image="$REGISTRY/uplink:0.16.0-alpha.5" \
+  --set-string webImage="$REGISTRY/uplink-web:0.16.0-alpha.5" --wait
 kubectl port-forward service/uplink-web 8080:8080
 ```
 
@@ -48,7 +48,7 @@ For loopback-only HTTP testing set `--set auth.secureCookie=false` on the initia
 Scale only the transfer tier with the same chart version.
 
 ```bash
-helm upgrade uplink ./uplink-0.16.0-alpha.3.tgz --reuse-values --set replicas.transfer=8 --wait
+helm upgrade uplink ./uplink-0.16.0-alpha.5.tgz --reset-then-reuse-values --set replicas.transfer=8 --wait
 kubectl get deployments
 ```
 
@@ -63,6 +63,8 @@ Use one reviewed values file per environment. Start from [cluster values](../exa
 | existingSecret | Database URI and local bootstrap credentials. In JWT mode only the database URI is required here |
 | storageClaim, mirrorClaim | Existing encrypted PVC names. Keep the mirror separate |
 | replicas | Separate counts for web, api and transfer. Worker remains single-instance |
+| databaseConnections | Maximum simultaneous PostgreSQL sessions per Python process, default 12. Allow for all replicas, workers, rolling upgrades and independent backup utilities. This is a connection limit without session reuse. |
+| transferNodeSelector | Optional label map for transfer pods. For example, label eligible nodes with `transfer=enabled` and use `--set transferNodeSelector.transfer=enabled`. Keep an NFS server off its own transfer client nodes. |
 | maxConnections | Active sockets per Python HTTP replica, default 32. Budget PostgreSQL and storage concurrency separately |
 | resources | Per-container requests and limits. Count the registry container when enabled |
 | auth | Follow [security setup](SECURITY.md) for the JWT public key, issuer and audience |
@@ -109,3 +111,10 @@ openssl rand -hex 32 | kubectl -n uplink create secret generic uplink-registry-k
 Set `registryCredentialSecret: uplink-registry-key` alongside your normal values. Use an existing secret operator if available. The key must contain 32 random bytes encoded as 64 hex characters. The API and transfer pods receive it. The web gateway and worker do not. The default empty reference leaves anonymous pulls available.
 
 The catalog stores AES-GCM ciphertext bound to the repository and upstream URL. Backups contain sealed credentials. Protect both the database and key, and keep the key separate from the archives. Restoring without the original key requires replacing the saved credentials. Changing the key requires a coordinated restart of API and transfer pods and re-entry of all upstream secrets. Rotating just an upstream token uses Settings and needs no restart.
+
+
+## Readiness and storage
+
+The gateway checks both backend services and requires two successful probes before joining the Service. Each backend checks PostgreSQL. Each transfer process separately writes and syncs a temporary file on its data mount every five seconds. A failed check or 20 seconds without a completed check makes that transfer return HTTP 503 on /ready. A single daemon thread runs this check so a stuck mount cannot consume all HTTP threads through repeated probes. This does not validate remote object storage or guarantee every network path is healthy.
+
+Use an independent storage host for sustained NFS workloads. During an upgrade, inspect the rendered selection rules and confirm eligible nodes have capacity. Keep a copy of the previous values and Helm revision. The search change uses the existing primary key and introduces no schema migration. Rolling back to alpha.3 loses the new readiness checks and session limits.

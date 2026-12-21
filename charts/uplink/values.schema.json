@@ -8,6 +8,7 @@
     "storageClaim",
     "mirrorClaim",
     "maxConnections",
+    "databaseConnections",
     "replicas",
     "resources",
     "auth",
@@ -40,6 +41,8 @@
       "type": "string",
       "minLength": 1
     },
+    "databaseConnections": {"type": "integer", "minimum": 4, "maximum": 1024},
+    "transferNodeSelector": {"type": "object", "additionalProperties": {"type": "string"}},
     "maxConnections": {
       "type": "integer",
       "minimum": 1,

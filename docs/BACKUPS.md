@@ -55,7 +55,7 @@ The backup includes accounts, password verifiers, policies, package metadata, im
 
 ## Restore an online archive to a new k0s release
 
-Online recovery restores Uplink objects in the public schema. Provision infrastructure extensions separately with the database administrator. Keep unrelated schemas out of the application database. Use 0.16.0-alpha.3 or later to restore a dump containing an operator-managed profiling extension.
+Online recovery restores Uplink objects in the public schema. Provision infrastructure extensions separately with the database administrator. Keep unrelated schemas out of the application database. Use 0.16.0-alpha.5 or later to restore a dump containing an operator-managed profiling extension.
 
 1. Use an isolated namespace and a new PostgreSQL database named with a restore prefix. Use a database role with schema creation rights, distinct empty data and mirror directories, a read-only copy of the archive volume, the original backup key, and matching certificate trust. Do not run application pods against this target yet.
 2. Adapt the [restore Job](../examples/restore-job.yaml) with the correct image, claims, archive path, Secret names and database trust bundle. Copy the selected archive to source.gpg if using the sample path. When using object storage supply the target backend settings to the Job. Select an empty destination separate from the live container or bucket.

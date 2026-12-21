@@ -35,6 +35,10 @@ spec:
       labels:
         app: {{ $id }}
     spec:
+      {{- if and (eq $role "transfer") $.Values.transferNodeSelector }}
+      nodeSelector:
+        {{- toYaml $.Values.transferNodeSelector | nindent 8 }}
+      {{- end }}
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
@@ -102,6 +106,8 @@ spec:
             {{- end }}
             - name: UPLINK_ROLE
               value: {{ $role }}
+            - name: UPLINK_DB_CONNECTIONS
+              value: {{ $.Values.databaseConnections | quote }}
             - name: UPLINK_MAX_CONNECTIONS
               value: {{ $.Values.maxConnections | quote }}
             {{- if or $replicates (eq $role "transfer") }}

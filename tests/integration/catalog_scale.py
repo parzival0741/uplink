@@ -113,14 +113,73 @@ def measure(n, headers):
     return kind, status, valid, round((time.monotonic() - start) * 1000, 2)
 
 
+def paced(seconds, rate, concurrency):
+    """Issue fixed-rate attempts without building an unbounded client backlog."""
+    from concurrent.futures import wait, FIRST_COMPLETED
+
+    headers = session()
+    start = time.monotonic()
+    refresh = start + 3600
+    pending = set()
+    errors = skipped = 0
+
+    def collect(done):
+        nonlocal errors
+        for future in done:
+            row = future.result()
+            print(json.dumps(row), flush=True)
+            errors += int(not row[2])
+            if not row[2] and (row[1] == 200 or row[0] == "denied"):
+                raise RuntimeError("Unexpected content or anonymous access result")
+
+    with ThreadPoolExecutor(max_workers=concurrency) as pool:
+        for n in range(seconds * rate):
+            due = start + n / rate
+            time.sleep(max(0, due - time.monotonic()))
+            if time.monotonic() >= refresh:
+                headers = session()
+                refresh = time.monotonic() + 3600
+            done, pending = wait(pending, timeout=0, return_when=FIRST_COMPLETED)
+            collect(done)
+            if len(pending) >= concurrency or time.monotonic() - due > 1 / rate:
+                skipped += 1
+                continue
+            pending.add(pool.submit(measure, n, headers))
+        collect(pending)
+    time.sleep(max(0, start + seconds - time.monotonic()))
+    print(
+        json.dumps(
+            dict(
+                seconds=seconds,
+                rate=rate,
+                errors=errors,
+                skipped=skipped,
+                elapsed=round(time.monotonic() - start, 2),
+            )
+        ),
+        flush=True,
+    )
+    if errors or skipped:
+        raise RuntimeError("Unexpected responses or missed scheduled attempts")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("count", type=int, choices=[100000, 1000000])
     parser.add_argument("--requests", type=int, default=200)
     parser.add_argument("--concurrency", type=int, default=4)
+    parser.add_argument(
+        "--seconds",
+        type=int,
+        default=0,
+        help="Use existing fixtures for a fixed-rate run",
+    )
+    parser.add_argument("--rate", type=int, default=2)
     args = parser.parse_args()
     if (
         os.getenv("UPLINK_DISPOSABLE_DB") != "1"
+        or not 0 <= args.seconds <= 86400
+        or not 1 <= args.rate <= 200
         or not 1 <= args.concurrency <= 32
         or not 10 <= args.requests <= 10000
     ):
@@ -128,12 +187,19 @@ def main():
     with server.connect() as db:
         if db.info.dbname != "scale16" or server.ROLE != "transfer":
             raise ValueError("Expected scale16 transfer pod")
-        seed(db, args.count)
+        if not args.seconds:
+            seed(db, args.count)
         counts = [
             db.execute("select count(*) from " + table).fetchone()[0]
             for table in ("repos", "files", "file_life")
         ]
-        assert counts == [1000, args.count, args.count], counts
+        if args.seconds:
+            if counts[0] != 1000 or min(counts[1:]) < args.count:
+                raise ValueError("Missing scale fixtures")
+        else:
+            assert counts == [1000, args.count, args.count], counts
+    if args.seconds:
+        return paced(args.seconds, args.rate, args.concurrency)
     headers = session()
     status, body, _ = call("/repos?q=scale-099", headers)
     assert status == 200 and len(json.loads(body)) == 10

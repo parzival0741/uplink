@@ -14,6 +14,26 @@ def render(*settings):
 
 
 class Chart(unittest.TestCase):
+    def test_transfer_placement(self):
+        result = render("transferNodeSelector.transfer=enabled")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for doc in yaml.safe_load_all(result.stdout):
+            if doc["kind"] == "Deployment":
+                spec = doc["spec"]["template"]["spec"]
+                expected = (
+                    {"transfer": "enabled"}
+                    if spec["containers"][0]["name"] == "transfer"
+                    else None
+                )
+                self.assertEqual(spec.get("nodeSelector"), expected)
+
+    def test_gateway_readiness(self):
+        result = render("tls.enabled=true")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("auth_request /_transfer_ready;", result.stdout)
+        for role in ("transfer", "api"):
+            self.assertIn(f"https://lab-{role}:8080/ready;", result.stdout)
+
     def test_split_workers(self):
         for backup in (True, False):
             result = render(
@@ -58,8 +78,12 @@ class Chart(unittest.TestCase):
                 self.assertEqual("mirror" in mounts, role != "maintenance")
                 self.assertEqual(mounts["data"]["readOnly"], role == "backup")
                 if role == "replication":
-                    tls = next(v["secret"] for v in pod["volumes"] if v["name"] == "tls")
-                    self.assertEqual(tls["items"], [{"key": "ca.crt", "path": "ca.crt"}])
+                    tls = next(
+                        v["secret"] for v in pod["volumes"] if v["name"] == "tls"
+                    )
+                    self.assertEqual(
+                        tls["items"], [{"key": "ca.crt", "path": "ca.crt"}]
+                    )
                 else:
                     self.assertNotIn("tls", mounts)
                 if role == "backup":
@@ -238,6 +262,7 @@ class Chart(unittest.TestCase):
             "auth.mode=jwt",
             "replicas.transfer=0",
             "maxConnections=-1",
+            "databaseConnections=3",
             "replicas.typo=3",
             "oci.enabled=maybe",
         ]:

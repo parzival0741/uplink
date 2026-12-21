@@ -1,5 +1,5 @@
 REGISTRY ?= local
-VERSION ?= 0.16.0-alpha.3
+VERSION ?= 0.16.0-alpha.5
 
 .PHONY: package images push
 package:

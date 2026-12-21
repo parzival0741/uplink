@@ -1,4 +1,4 @@
-# 0.16 alpha · Single-node scale and recovery
+# 0.16 alpha · Scale and recovery
 
 ## Findings
 
@@ -40,6 +40,64 @@ done
 
 With two backup pods, one acquired the database lock and one waited. Removing the owner let the waiting pod start. A single request produced one encrypted archive of 88,205,359 bytes. The first restore tried to recreate the profiling extension, which needs administrative privileges. Restricting online recovery to the public application schema let the restricted role restore all 1,000 repositories, 1,000,000 files and 1,000,000 lifecycle rows. Verification checked all 1,000 distinct file digests and recovered zero sessions. A separate upload and download matched the replication worker's mirror bytes and manifest hash.
 
+## Three-node KVM trial
+
+Uplink 0.16.0-alpha.3 ran on three Ubuntu 24.04 guests with k0s v1.37.4+k0s.0 on one Ryzen 9 7900X3D host with 30 GiB RAM. Each guest had two vCPUs. The schedulable controller had 1,856 MiB and the two workers had 1,152 MiB each. The host was using swap. PostgreSQL 16 and shared NFS storage backed by a LUKS2 volume both depended on the controller. Only synthetic data crossed the isolated lab network over HTTP.
+
+Repeat the catalog procedure above with two web pods, two API pods, one transfer per node, split maintenance and replication, and backups disabled. Run the client in the controller's transfer pod. At 100,000 entries the order was 4, 1, 8, 16 clients. At one million it was 1, 4, 8, 16. Each batch validated 120 downloads, 40 searches and 40 anonymous 401 responses. [Raw timings](three-node-samples.csv) cover 1,600 requests with zero unexpected outcomes. An earlier bootstrap attempt returned 502 while cross-node connections failed despite Ready pods. All 36 follow-up connection checks passed without intervention. The cause remains unresolved.
+
+All latency columns use milliseconds. Overall percentiles include successful reads and searches. Rates exclude denials from the numerator.
+
+| Entries | Clients | Seconds | Successes/s | p50 | p95 | p99 | Download p95 | Search p95 |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 100000 | 1 | 3.842 | 41.65 | 19.14 | 33.59 | 41.48 | 34.94 | 21.58 |
+| 100000 | 4 | 1.637 | 97.72 | 34.58 | 46.05 | 58.98 | 46.05 | 45.51 |
+| 100000 | 8 | 1.646 | 97.19 | 68.25 | 114.96 | 130.04 | 114.96 | 105.29 |
+| 100000 | 16 | 1.464 | 109.29 | 124.26 | 161.63 | 176.82 | 163.0 | 151.13 |
+| 1000000 | 1 | 6.837 | 23.4 | 19.35 | 103.29 | 158.59 | 26.68 | 148.76 |
+| 1000000 | 4 | 3.269 | 48.94 | 29.84 | 250.09 | 334.13 | 42.76 | 328.08 |
+| 1000000 | 8 | 3.152 | 50.76 | 43.56 | 556.23 | 587.42 | 68.09 | 585.03 |
+| 1000000 | 16 | 3.797 | 42.14 | 72.46 | 1494.52 | 1607.44 | 191.13 | 1605.68 |
+
+Search latency rose sharply at one million paths. Profile the search query and database reads under controlled memory conditions before drawing conclusions about scalability. The earlier single-node trial used different memory, storage and CPU allocations.
+
+### Planned worker drain
+
+1. Write a distinct 1 MiB payload directly through each transfer pod. Read all three through each pod. All nine comparisons passed, and each pod denied an anonymous read.
+2. Send 50 distinct 1 MiB PUTs through lab-web to scale-0000 with a 250 ms pause between requests. After the first acknowledgments, drain tri-2 using kubectl drain with daemonsets ignored and disposable emptyDir deletion enabled. The worker hosted a web pod, a transfer pod and maintenance. All 50 responses were HTTP 200 without client retries.
+3. Uncordon tri-2. The replacement transfer stayed on tri-1, so we deleted that replacement to trigger rescheduling. After confirming one running transfer per VM, read every uploaded file directly from each pod. All 150 byte comparisons passed and anonymous access returned 401 on each pod.
+
+This covers planned maintenance. Unexpected loss during a write, controller failure and independent storage failover remain untested.
+
+## 0.16.0-alpha.4 follow-up
+
+The original substring query used a bitmap heap scan that touched 1,000 heap blocks to return ten matches in one PostgreSQL 16 plan. Paging the repository and path keys before joining for digest and metadata allowed an index-only scan followed by ten lookups. This depends on the planner and visibility map.
+
+The [repeat samples](three-node-followup.csv) used the same client and fixture with 53 extra drain and cross-node records. We skipped the seed and checked the updated counts. All 480 reads, 160 searches and 160 anonymous denials matched. The short tests used a shared machine and warm caches. Percentiles are in milliseconds.
+
+| Clients | Successful operations/s | p50 | p95 | p99 | Search p95 |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 46.45 | 17.92 | 23.0 | 26.37 | 22.57 |
+| 4 | 91.64 | 36.87 | 55.15 | 69.77 | 50.18 |
+| 8 | 92.27 | 74.98 | 116.62 | 141.6 | 114.98 |
+| 16 | 93.13 | 143.06 | 211.75 | 227.98 | 215.89 |
+
+In a separate process in a transfer pod we held 12 PostgreSQL connections. Attempt 13 hit the configured limit. Releasing the connections allowed a new query to succeed. Worker session locks retain their dedicated connections.
+
+### Failure findings
+
+During an incomplete overwrite we paused the third guest. Both the worker and the controller went NotReady. Three gateway reads failed DNS resolution before the original bytes became readable again. Disconnecting the third guest LAN for 70 seconds also caused DNS failures. This environment did not establish uninterrupted availability.
+
+A 2 GiB transfer stalled with approximately 156 MiB staged. The controller ran both the NFS server and a client. Kernel stacks showed NFS server threads blocked during memory reclaim waiting for NFS writeback. Database and gateway probes still passed. Alpha.5 adds a bounded background volume health check and an optional [transfer node selector](HELM.md#readiness-and-storage).
+
+### Paced runs
+
+In the disposable transfer pod after seeding, use the same environment as the catalog trial. Run the following command for a 24-hour sample. Preserve stdout as JSON lines. Each line records a completed operation, response status, validation and latency in milliseconds. The final summary counts skipped slots and errors. A missing summary is an incomplete test.
+
+```sh
+python /tmp/catalog_scale.py 1000000 --seconds 86400 --rate 2 --concurrency 8
+```
+
 ## Remaining validation
 
-Three-node storage and network behavior, node loss during writes, bounded database pooling, workload isolation, sustained fixed-rate tests, large transfers, multiple identities, cold upstream misses, real package clients and the 24-hour soak remain open. Measure CPU, memory, disk, network, queue depth and per-query costs continuously during those trials. Pod replacement on a healthy node is not a node-failure test.
+Startup routing, abrupt node loss during writes, database saturation, workload isolation, sustained fixed-rate tests, large transfers, multiple identities, cold upstream misses, real package clients and the 24-hour soak remain open. Measure CPU, memory, disk, network, queue depth and per-query costs continuously during those trials. Pod replacement on a healthy node is not a node-failure test.
