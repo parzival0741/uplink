@@ -11,6 +11,8 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+from readiness import wait_for_http
+
 
 def run():
     port = 18767
@@ -41,7 +43,7 @@ def run():
         )
         try:
             browser = pw.chromium.launch()
-            time.sleep(0.6)
+            wait_for_http(proc, port)
             context = browser.new_context()
             page = context.new_page()
             page.set_default_timeout(5000)
