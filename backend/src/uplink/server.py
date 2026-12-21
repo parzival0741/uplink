@@ -19,6 +19,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from uplink import (
+    workers,
     assignments,
     backup,
     blobs,
@@ -746,19 +747,20 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
 def main():
     init()
     telemetry.start(connect, ROLE)
-    if ROLE in ("all", "worker"):
-        threading.Thread(
-            target=lifecycle.worker, args=(connect, ROOT), daemon=True
-        ).start()
-        threading.Thread(target=peers.worker, args=(connect, ROOT), daemon=True).start()
-    if ROLE == "worker":
-        if os.getenv("UPLINK_BACKUP") == "1":
-            threading.Thread(
-                target=backup.run, args=(connect, ROOT, MIRROR), daemon=True
-            ).start()
-        worker()
+    if ROLE in ("worker", *workers.LOCKS):
+        selected = workers.tasks(ROLE, os.getenv("UPLINK_BACKUP") == "1")
+        jobs = {
+            "maintenance": [lambda: lifecycle.worker(connect, ROOT)],
+            "replication": [worker],
+            "backup": [lambda: backup.run(connect, ROOT, MIRROR)],
+        }
+        if os.getenv("UPLINK_REPLICATION_KEY"):
+            jobs["replication"].append(lambda: peers.worker(connect, ROOT))
+        workers.supervise(connect, {task: jobs[task] for task in selected})
     elif ROLE in ("all", "transfer", "api"):
         if ROLE == "all":
+            for run in (lifecycle.worker, peers.worker):
+                threading.Thread(target=run, args=(connect, ROOT), daemon=True).start()
             threading.Thread(target=worker, daemon=True).start()
         server = LimitedServer(
             (

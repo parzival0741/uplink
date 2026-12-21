@@ -1,4 +1,4 @@
-"""Single scheduler on the mirror worker. Online catalog snapshot and encrypted volumes."""
+"""Single scheduler for online backups. Online catalog snapshot and encrypted volumes."""
 
 import json
 import errno

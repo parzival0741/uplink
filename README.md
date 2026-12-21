@@ -1,10 +1,12 @@
 # Uplink
 
-Apache-2.0 artifact repository and browser console. **0.15 developer preview** serves Python wheels, RPM packages, Maven releases, signed APT snapshots, generic files, OCI images and Helm charts.
+Apache-2.0 artifact repository and browser console. **0.16.0-alpha.3 developer preview** serves Python wheels, RPM packages, Maven releases, signed APT snapshots, generic files, OCI images and Helm charts.
 
 [Quick start](docs/QUICKSTART.md) · [Documentation](docs/README.md) · [Helm installation](docs/HELM.md) · [Security checks](docs/TESTING.md) · [Backup and restore](docs/BACKUPS.md) · [Roadmap](docs/ROADMAP.md)
 
 [Monitoring and logs](docs/OBSERVABILITY.md) · [Storage and scaling](docs/STORAGE.md) · [Verification report](docs/VERIFICATION.md)
+
+See [the 0.16 scale experiments](docs/SCALE.md) and [split-worker deployment](docs/HELM.md#background-workers).
 
 ## Repository layout
 

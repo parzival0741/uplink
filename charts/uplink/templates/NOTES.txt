@@ -2,6 +2,8 @@ Uplink gateway   {{ include "uplink.name" . }}-web:8080
 Authentication   {{ .Values.auth.mode }}
 OCI registry     {{ ternary "enabled" "disabled" .Values.oci.enabled }}
 
+Worker mode      {{ default "combined" .Values.workerMode }}
+
 Check readiness with kubectl -n {{ .Release.Namespace }} get deployments
 Route TLS traffic only to the gateway. See docs/HELM.md for configuration and rollback.
 {{ if .Values.backup.enabled }}

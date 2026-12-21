@@ -14,6 +14,61 @@ def render(*settings):
 
 
 class Chart(unittest.TestCase):
+    def test_split_workers(self):
+        for backup in (True, False):
+            result = render(
+                "workerMode=split",
+                "backup.enabled=" + str(backup).lower(),
+                "replicationSecret=peer-key",
+                "registryCredentialSecret=registry-key",
+                "collectBlobs=true",
+                "tls.enabled=true",
+                "auth.mode=jwt,auth.issuer=https://example.org,auth.audience=lab",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            roles = set()
+            for doc in yaml.safe_load_all(result.stdout):
+                if doc["kind"] != "Deployment":
+                    continue
+                deploy = doc["spec"]
+                pod = deploy["template"]["spec"]
+                container = pod["containers"][0]
+                role = container["name"]
+                if role in ("api", "web", "transfer"):
+                    continue
+                roles.add(role)
+                self.assertEqual(deploy["replicas"], 1)
+                self.assertEqual(deploy["strategy"]["type"], "Recreate")
+                env = {e["name"]: e for e in container["env"]}
+                self.assertEqual(env["UPLINK_ROLE"]["value"], role)
+                self.assertEqual("UPLINK_REPLICATION_KEY" in env, role == "replication")
+                self.assertEqual("UPLINK_COLLECT" in env, role == "maintenance")
+                self.assertFalse(
+                    {
+                        "UPLINK_PASSWORD",
+                        "UPLINK_TOKEN",
+                        "UPLINK_REGISTRY_KEY",
+                        "UPLINK_PUBLIC_KEY",
+                    }
+                    & env.keys()
+                )
+                mounts = {m["name"]: m for m in container["volumeMounts"]}
+                self.assertEqual("backup-key" in mounts, role == "backup")
+                self.assertEqual("backups" in mounts, role == "backup")
+                self.assertEqual("mirror" in mounts, role != "maintenance")
+                self.assertEqual(mounts["data"]["readOnly"], role == "backup")
+                if role == "replication":
+                    tls = next(v["secret"] for v in pod["volumes"] if v["name"] == "tls")
+                    self.assertEqual(tls["items"], [{"key": "ca.crt", "path": "ca.crt"}])
+                else:
+                    self.assertNotIn("tls", mounts)
+                if role == "backup":
+                    self.assertTrue(mounts["mirror"]["readOnly"])
+            self.assertEqual(
+                roles,
+                {"replication", "maintenance"} | ({"backup"} if backup else set()),
+            )
+
     def test_backup_claim(self):
         for mode in ("existing", "dynamic", "pinned"):
             flags = ["backup.enabled=true", "backup.claim=archive"]
@@ -175,6 +230,7 @@ class Chart(unittest.TestCase):
     def test_invalid_values(self):
         for bad in [
             "storageClaim=uplink-mirror",
+            "workerMode=sidecar",
             "backup.enabled=true,storage.backups.volumeName=unused",
             "backup.enabled=true,backup.claim=uplink-data",
             "tls.enabled=true,auth.secureCookie=false",

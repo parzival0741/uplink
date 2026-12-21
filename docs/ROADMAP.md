@@ -1,6 +1,6 @@
 # Uplink roadmap to 1.0
 
-**Baseline 0.15.1 · developer preview.** The next milestone is 0.16. These are proposed milestones with acceptance criteria, not delivery dates. Track evidence in [Verification](VERIFICATION.md) and use [Change control](CHANGES.md) for each release.
+**0.16.0-alpha.3 · in progress.** The review deployment remains on 0.15.1. These are proposed milestones with acceptance criteria, not delivery dates. Track evidence in [Verification](VERIFICATION.md) and use [Change control](CHANGES.md) for each release.
 
 ## What works today
 
@@ -15,6 +15,8 @@
 Require review and passing checks on main. Confirm confidential vulnerability reporting, encrypted cluster Secrets, TLS between services and PostgreSQL, separate recovery key custody and a tested restore. Rehearse database migrations without superuser access. Keep loopback exceptions confined to the lab. Review the [security boundaries](SECURITY.md).
 
 ## 0.16 · Scale and failure recovery
+
+Completed the [single-node catalog and worker trials](SCALE.md). Split deployments, session update tuning, a one-to-ten replica sweep and restricted restore are in the alpha. Multi-node failover and endurance remain open.
 
 1. Establish repeatable single-node and three-node baselines. Seed 1,000 repositories and 100,000 artifacts, then repeat at one million. Include small files, multi-GiB transfers, authenticated package clients, cache misses and metadata searches.
 2. Measure fixed and rising offered load with one through ten transfer replicas. Report throughput, p50/p95/p99 latency, errors, saturation, CPU, memory, network, I/O, database connections and slow queries. Distinguish expected denials from successful delivery.

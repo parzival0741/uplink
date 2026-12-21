@@ -1,5 +1,5 @@
 apiVersion: v2
 name: uplink
 description: Artifact console, management API, scalable transfers and replication
-version: 0.15.1
-appVersion: "0.15.1"
+version: 0.16.0-alpha.3
+appVersion: "0.16.0-alpha.3"

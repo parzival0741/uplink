@@ -24,6 +24,6 @@ spec:
     - from:
         - podSelector:
             matchExpressions:
-              - {key: app, operator: In, values: [uplink-api, uplink-transfer, uplink-worker]}
+              - {key: app, operator: In, values: [uplink-api, uplink-transfer, uplink-worker, uplink-replication, uplink-maintenance, uplink-backup]}
       ports:
         - {protocol: TCP, port: 5432}

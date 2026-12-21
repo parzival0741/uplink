@@ -1,13 +1,17 @@
 # Build and publish both images before installing.
-image: uplink:0.15.1
-webImage: uplink-web:0.15.1
+image: uplink:0.16.0-alpha.3
+webImage: uplink-web:0.16.0-alpha.3
 
 # Pre-created Secret and PVC names in the release namespace.
 existingSecret: uplink-config
 storageClaim: uplink-data
 mirrorClaim: uplink-mirror
 
-# Scale each HTTP tier independently. The mirror uses one worker.
+# combined keeps the current worker. split runs replication, maintenance
+# and (when enabled) backup separately. See docs/HELM.md before switching.
+workerMode: combined
+
+# Scale each HTTP tier independently.
 maxConnections: 32
 replicas:
   web: 2

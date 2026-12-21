@@ -5,9 +5,23 @@
 | web | 2 | Nginx routes console requests and streams requests without buffering artifact bodies. Optional Distribution sidecar handles OCI |
 | api | 2 | Console assets, catalog, users, properties and replication configuration |
 | transfer | 3 | File and package traffic, OCI authorization and tag inventory |
-| worker | 1 | Copies pending blobs and manifests to a separate volume |
+| worker | 1 | Runs replication, background inventory, retention and optional backup by default |
 
 The transfer service talks directly to PostgreSQL and the shared filesystem. Known file URLs continue working during an API outage if the gateway, database and storage are available. Browsing and account changes require the API. The single worker uses Recreate to avoid concurrent manifest writers. A worker outage leaves pending copies in the catalog.
+
+## Background workers
+
+Keep `workerMode: combined` for the original single deployment. Set `workerMode: split` to run the same image in dedicated deployments. Each uses one replica and the Recreate strategy.
+
+| Deployment suffix | Work | Access |
+| --- | --- | --- |
+| replication | Local mirror and peer transfers | Writable mirror, data writes only for peer transfers, peer key and optional CA |
+| maintenance | File inventory, retention, OCI indexing, telemetry pruning | Data writes only when collection is enabled |
+| backup | Online encrypted snapshots, only with backup.enabled | Read-only data and mirror, writable backup claim and backup key |
+
+Use a PostgreSQL endpoint with session affinity, never transaction pooling for workers. Each background pod holds an extra database connection for ownership. Do not scale them for throughput. A second instance waits for ownership, even though Kubernetes can show it as running. Check worker logs for ownership and task startup. A failed connection or dead task triggers a restart. Locks coordinate healthy sessions and cannot fence a partitioned node from shared storage. A queued backup survives a restart. A running backup is marked failed on takeover and requires a new run.
+
+Before switching from a pre-0.16 chart, let active backups and transfers finish. Stop the old worker and wait for its pod to exit before enabling the new workers. Reverse this sequence for rollback. Older workers lack ownership locks. Update network policy selectors for the new deployment names using [the example](../examples/single-node-policy.yaml). For backups in split mode use a mirror volume mountable from both pods. With ReadWriteOnce keep those pods on one node. Use ReadWriteMany for separate nodes. Do not use ReadWriteOncePod for the shared mirror.
 
 ## Prerequisites
 
@@ -23,9 +37,9 @@ Run from a checkout with Docker, Make, kubectl and Helm. Set REGISTRY to a regis
 export REGISTRY=registry.example.org/team
 make push REGISTRY="$REGISTRY"
 make package
-helm upgrade --install uplink ./uplink-0.15.1.tgz \
-  --set-string image="$REGISTRY/uplink:0.15.1" \
-  --set-string webImage="$REGISTRY/uplink-web:0.15.1" --wait
+helm upgrade --install uplink ./uplink-0.16.0-alpha.3.tgz \
+  --set-string image="$REGISTRY/uplink:0.16.0-alpha.3" \
+  --set-string webImage="$REGISTRY/uplink-web:0.16.0-alpha.3" --wait
 kubectl port-forward service/uplink-web 8080:8080
 ```
 
@@ -34,7 +48,7 @@ For loopback-only HTTP testing set `--set auth.secureCookie=false` on the initia
 Scale only the transfer tier with the same chart version.
 
 ```bash
-helm upgrade uplink ./uplink-0.15.1.tgz --reuse-values --set replicas.transfer=8 --wait
+helm upgrade uplink ./uplink-0.16.0-alpha.3.tgz --reuse-values --set replicas.transfer=8 --wait
 kubectl get deployments
 ```
 

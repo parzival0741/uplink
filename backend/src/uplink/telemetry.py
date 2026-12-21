@@ -126,7 +126,7 @@ def flush(connect, role):
                 if now - last >= 15:
                     sample(db, role)
                     last = now
-                if role in ("all", "worker") and now - pruned > 300:
+                if role in ("all", "worker", "maintenance") and now - pruned > 300:
                     db.execute("delete from observations where ts<?", (now - 86400,))
                     db.execute("delete from samples where ts<?", (now - 86400,))
                     pruned = now
@@ -215,6 +215,14 @@ def prometheus(db):
     for role, peak in db.execute(
         "select role,max(used) from samples where ts>=? group by role", (now - 300,)
     ):
-        if role in ("api", "transfer", "worker", "all"):
+        if role in (
+            "api",
+            "transfer",
+            "worker",
+            "all",
+            "backup",
+            "maintenance",
+            "replication",
+        ):
             lines.append(f'uplink_peak_memory_bytes_5m{{role="{role}"}} {peak}')
     return ("\n".join(lines) + "\n").encode()

@@ -19,6 +19,7 @@
     "blobs"
   ],
   "properties": {
+    "workerMode": {"enum": ["combined", "split"]},
     "image": {
       "type": "string",
       "minLength": 1

@@ -1,5 +1,18 @@
 {{- $name := include "uplink.name" . }}
-{{- range $role := list "api" "transfer" "worker" }}
+{{- $roles := list "api" "transfer" "worker" }}
+{{- if eq (default "combined" .Values.workerMode) "split" }}
+{{- $roles = list "api" "transfer" "replication" "maintenance" }}
+{{- if .Values.backup.enabled }}
+{{- $roles = append $roles "backup" }}
+{{- end }}
+{{- end }}
+{{- range $role := $roles }}
+{{- $http := has $role (list "api" "transfer") }}
+{{- $replicates := has $role (list "worker" "replication") }}
+{{- $collects := and $.Values.collectBlobs (has $role (list "worker" "maintenance")) }}
+{{- $backsUp := and $.Values.backup.enabled (has $role (list "worker" "backup")) }}
+{{- $mirror := or $replicates $backsUp }}
+{{- $tls := and $.Values.tls.enabled (or $http (and $replicates $.Values.replicationSecret)) }}
 {{- $id := printf "%s-%s" $name $role }}
 ---
 apiVersion: apps/v1
@@ -7,7 +20,7 @@ kind: Deployment
 metadata:
   name: {{ $id }}
 spec:
-  {{- if eq $role "worker" }}
+  {{- if not $http }}
   replicas: 1
   strategy:
     type: Recreate
@@ -37,7 +50,7 @@ spec:
               drop: ["ALL"]
           resources:
             {{- toYaml $.Values.resources | nindent 12 }}
-          {{- if ne $role "worker" }}
+          {{- if $http }}
           ports:
             - containerPort: 8080
           readinessProbe:
@@ -71,29 +84,29 @@ spec:
             {{- end }}
             {{- end }}
             {{- end }}
-            {{- if and $.Values.registryCredentialSecret (ne $role "worker") }}
+            {{- if and $.Values.registryCredentialSecret $http }}
             - name: UPLINK_REGISTRY_KEY
               valueFrom:
                 secretKeyRef: {name: {{ $.Values.registryCredentialSecret | quote }}, key: key}
             {{- end }}
-            {{- if and $.Values.replicationSecret (ne $role "transfer") }}
+            {{- if and $.Values.replicationSecret (or $replicates (eq $role "api")) }}
             - name: UPLINK_REPLICATION_KEY
               valueFrom:
                 secretKeyRef: {name: {{ $.Values.replicationSecret | quote }}, key: key}
-            {{- if and $.Values.tls.enabled (eq $role "worker") }}
+            {{- if and $.Values.tls.enabled $replicates }}
             - {name: UPLINK_PEER_CA, value: /tls/ca.crt}
             {{- end }}
             {{- end }}
-            {{- if and (eq $role "worker") $.Values.collectBlobs }}
+            {{- if $collects }}
             - {name: UPLINK_COLLECT, value: "1"}
             {{- end }}
             - name: UPLINK_ROLE
               value: {{ $role }}
             - name: UPLINK_MAX_CONNECTIONS
               value: {{ $.Values.maxConnections | quote }}
-            {{- if ne $role "api" }}
+            {{- if or $replicates (eq $role "transfer") }}
             - name: UPLINK_PRIVATE_ORIGINS
-              value: {{ if eq $role "worker" }}{{ default "" $.Values.privatePeers | quote }}{{ else }}{{ default "" $.Values.privateOrigins | quote }}{{ end }}
+              value: {{ if $replicates }}{{ default "" $.Values.privatePeers | quote }}{{ else }}{{ default "" $.Values.privateOrigins | quote }}{{ end }}
             {{- end }}
             {{- if and (eq $role "api") $.Values.metricsSecret }}
             - name: UPLINK_SCRAPE_TOKEN
@@ -103,15 +116,15 @@ spec:
                   key: token
             {{- end }}
             - name: UPLINK_TLS
-              value: {{ ternary "1" "0" $.Values.tls.enabled | quote }}
+              value: {{ ternary "1" "0" (and $http $.Values.tls.enabled) | quote }}
             - name: UPLINK_BACKUP
-              value: {{ ternary "1" "0" $.Values.backup.enabled | quote }}
+              value: {{ ternary "1" "0" (or $backsUp (and (eq $role "api") $.Values.backup.enabled)) | quote }}
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
                   name: {{ $.Values.existingSecret }}
                   key: DATABASE_URL
-            {{- if ne $role "worker" }}
+            {{- if $http }}
             - name: UPLINK_SECURE_COOKIE
               value: {{ $.Values.auth.secureCookie | quote }}
             - name: UPLINK_AUTH
@@ -133,14 +146,14 @@ spec:
                   optional: {{ eq $key "UPLINK_TOKEN" }}
             {{- end }}
             {{- end }}
-            {{- else }}
+            {{- else if $mirror }}
             - name: UPLINK_MIRROR
               value: /mirror
             {{- end }}
-          {{- $jwt := and (eq $.Values.auth.mode "jwt") (ne $role "worker") }}
-          {{- if or $.Values.tls.enabled $jwt (ne $role "api") }}
+          {{- $jwt := and (eq $.Values.auth.mode "jwt") $http }}
+          {{- if or $tls $jwt (ne $role "api") }}
           volumeMounts:
-            {{- if $.Values.tls.enabled }}
+            {{- if $tls }}
             - name: tls
               mountPath: /tls
               readOnly: true
@@ -153,22 +166,27 @@ spec:
             {{- if ne $role "api" }}
             - name: data
               mountPath: /app/data
-              readOnly: {{ and (eq $role "worker") (not $.Values.replicationSecret) (not $.Values.collectBlobs) }}
-            {{- if eq $role "worker" }}
+              readOnly: {{ not (or (eq $role "transfer") (and $replicates (not (empty $.Values.replicationSecret))) $collects) }}
+            {{- if $mirror }}
             - name: mirror
               mountPath: /mirror
-            {{- if $.Values.backup.enabled }}
+              readOnly: {{ eq $role "backup" }}
+            {{- if $backsUp }}
             - {name: backups, mountPath: /backups}
             - {name: backup-key, mountPath: /run/backup, readOnly: true}
             {{- end }}
             {{- end }}
             {{- end }}
       volumes:
-        {{- if $.Values.tls.enabled }}
+        {{- if $tls }}
         - name: tls
           secret:
             secretName: {{ $.Values.tls.secret }}
             defaultMode: 0440
+            {{- if not $http }}
+            items:
+              - {key: ca.crt, path: ca.crt}
+            {{- end }}
         {{- end }}
         {{- if $jwt }}
         - name: issuer
@@ -179,8 +197,8 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: {{ $.Values.storageClaim }}
-        {{- if eq $role "worker" }}
-        {{- if $.Values.backup.enabled }}
+        {{- if $mirror }}
+        {{- if $backsUp }}
         - name: backups
           persistentVolumeClaim:
             claimName: {{ $.Values.backup.claim }}
