@@ -8,15 +8,15 @@ Use a fresh disposable PostgreSQL database only. The test writes example users, 
 
 ## Request coverage
 
-[The HTTP allowlist](../backend/src/uplink/http_policy.py) has 35 exact routes and six path prefixes. [The endpoint suite](../tests/unit/test_http.py) starts a real loopback listener with a temporary database. Its inventory check fails when a route is added without a matching test case. Every listed route gets an unsupported-method check. Expectations vary with the operation.
+[The HTTP allowlist](../backend/src/uplink/http_policy.py) has 36 exact routes and six path prefixes. [The endpoint suite](../tests/unit/test_http.py) starts a real loopback listener with a temporary database. Its inventory check fails when a route is added without a matching test case. Every listed route gets an unsupported-method check. Expectations vary with the operation.
 
 | Surface | Automated checks |
 |---|---|
-| GET /, /sign-in, /console, /ready, thirteen static assets | Exact status, fixed redirects and response headers |
+| GET /, /sign-in, /console, /ready, static assets | Exact status, fixed redirects and response headers |
 | POST /session, /logout | Malformed or anonymous requests, password rotation, tab replacement, expiry and logout through Chromium |
 | GET /me, /repos, /artifacts, /inventory | Anonymous denial and reader success |
-| GET /replication, /metrics, /backups, /rules, /users, /access, /sources, /policies, /groups, /integrations | Admin success, anonymous denial and both reader and writer denial |
-| POST /replication, /rules, /backups, /repos, /users, /policies, /groups, /integrations | Anonymous and non-admin denial. Browser workflows exercise selected authorized changes |
+| GET /registry-tags, /storage, /replication, /metrics, /backups, /rules, /users, /access, /sources, /policies, /groups, /integrations | Admin success, anonymous denial and both reader and writer denial |
+| POST /registry-tags, /storage, /replication, /rules, /backups, /repos, /users, /policies, /groups, /integrations | Anonymous and non-admin denial. Browser workflows exercise selected authorized changes |
 | /files/ | GET, HEAD and PUT. Check rejected replacement preserves original bytes and writer upload works |
 | /maven/, /deb/, /rpm/, /pypi/ | Anonymous GET and HEAD, plus separate real package client and offline workflows |
 | /receive/ | GET and PUT must use receiver credentials. Replica tests cover TLS, integrity and revocation |
