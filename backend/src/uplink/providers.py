@@ -5,12 +5,15 @@ import re
 import ssl
 from urllib.parse import urlsplit
 
-from uplink import policies
+from uplink import oidc, policies
 
-SCHEMA = """
+SCHEMA = (
+    """
 create table if not exists providers(name text primary key,settings text,revision bigint default 0);
 insert into providers(name,settings) values ('ldap','{}'),('oauth','{}') on conflict do nothing;
 """
+    + oidc.SCHEMA
+)
 
 
 def get(db, name):
@@ -22,12 +25,15 @@ def get(db, name):
 
 def update(db, body):
     name = body["name"]
-    if name not in ("ldap", "oauth") or type(body["enabled"]) != bool:
+    if name not in ("ldap", "oauth", "oidc") or type(body["enabled"]) != bool:
         raise ValueError
     config = dict(enabled=body["enabled"], role=body.get("role", "reader"))
     if config["role"] not in ("reader", "writer"):
         raise ValueError
-    if name == "ldap":
+    if name == "oidc":
+        config = oidc.settings(body)
+        db.execute("delete from oidc_flows")
+    elif name == "ldap":
         host = body["host"].strip()
         dn = body["dn"].strip()
         if (

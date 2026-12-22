@@ -1,3 +1,8 @@
+{{- if or .Values.auth.oidcIssuer .Values.auth.consoleOrigin }}
+{{- if not (and .Values.auth.oidcIssuer .Values.auth.consoleOrigin .Values.auth.secureCookie (eq .Values.auth.mode "local")) }}
+{{- fail "Browser OIDC requires oidcIssuer, consoleOrigin, secure cookies and local mode" }}
+{{- end }}
+{{- end }}
 {{- if and .Values.preferSameNode (not (semverCompare ">=1.35-0" .Capabilities.KubeVersion.Version)) }}
 {{- fail "preferSameNode requires Kubernetes 1.35 or newer" }}
 {{- end }}

@@ -234,6 +234,7 @@ def archive(connect, data, mirror, dest):
         dump = Path(scratch, "catalog.dump")
         exclusions = (
             "sessions",
+            "oidc_flows",
             "clients",
             "receivers",
             "exports",

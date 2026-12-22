@@ -130,6 +130,12 @@ spec:
                   name: {{ $.Values.existingSecret }}
                   key: DATABASE_URL
             {{- if $http }}
+            {{- if $.Values.auth.oidcIssuer }}
+            - name: UPLINK_OIDC_ISSUER
+              value: {{ $.Values.auth.oidcIssuer | quote }}
+            - name: UPLINK_OIDC_ORIGIN
+              value: {{ $.Values.auth.consoleOrigin | quote }}
+            {{- end }}
             - name: UPLINK_SECURE_COOKIE
               value: {{ $.Values.auth.secureCookie | quote }}
             - name: UPLINK_AUTH

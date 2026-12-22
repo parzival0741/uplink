@@ -46,6 +46,25 @@ class Chart(unittest.TestCase):
         ):
             self.assertIn(rule, session)
 
+    def test_oidc_deployment(self):
+        args = [
+            "auth.oidcIssuer=https://id.example/tenant",
+            "auth.consoleOrigin=https://repo.example",
+        ]
+        for setting in (
+            "auth.mode=jwt",
+            "auth.secureCookie=false",
+            "auth.consoleOrigin=http://repo.example",
+            "auth.consoleOrigin=https://repo.example/path",
+        ):
+            self.assertNotEqual(render(*args, setting).returncode, 0)
+        self.assertNotEqual(render(args[0]).returncode, 0)
+        self.assertNotIn("UPLINK_OIDC_ISSUER", render().stdout)
+        result = render(*args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.count("name: UPLINK_OIDC_ISSUER"), 2)
+        self.assertEqual(result.stdout.count("name: UPLINK_OIDC_ORIGIN"), 2)
+
     def test_transfer_placement(self):
         result = render("transferNodeSelector.transfer=enabled")
         self.assertEqual(result.returncode, 0, result.stderr)

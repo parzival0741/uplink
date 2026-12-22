@@ -19,6 +19,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from uplink import (
+    oidc,
     workers,
     assignments,
     backup,
@@ -297,6 +298,14 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
             )
             .replace(b"__MODE__", b"local" if LOCAL else b"jwt")
         )
+        if file == "signin.html":
+            enabled = False
+            if LOCAL and oidc.deployment():
+                with closing(connect()) as db:
+                    enabled = oidc.active(providers.get(db, "oidc")) and not db.execute(
+                        "select 1 from accounts where role='pending'"
+                    ).fetchone()
+            data = data.replace(b"__OIDC__", b"" if enabled else b"hidden")
         self.send_response(200)
         self.send_header("Content-Type", content_type + "; charset=utf-8")
         self.end_headers()
@@ -639,6 +648,11 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
                     self.guard(db)
                     if url.path == "/groups":
                         result = policies.change_team(db, body)
+                        # Re-enrollment must never reactivate a previously removed session.
+                        db.execute(
+                            "delete from sessions where name like 'oidc/%' and "
+                            "not exists (select 1 from members where subject=sessions.name)"
+                        )
                     elif LOCAL:
                         result = providers.update(db, body)
                     else:
@@ -696,6 +710,7 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
                                 )
                             ],
                             groups=policies.teams(db),
+                            oidcPrefix=oidc.deployment().get("prefix", ""),
                         )
                     )
                 if url.path == "/groups":
@@ -706,6 +721,8 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
                             local=LOCAL,
                             ldap=providers.get(db, "ldap"),
                             oauth=providers.get(db, "oauth"),
+                            oidc=providers.get(db, "oidc"),
+                            oidcSite=oidc.deployment(),
                             issuer=os.getenv("UPLINK_ISSUER", ""),
                         )
                     )

@@ -11,7 +11,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from uplink import providers
+from uplink import oidc, providers
 
 
 def authorized(header):
@@ -129,6 +129,41 @@ class SessionMixin:
             + ("; Secure" if SECURE else ""),
         )
 
+    def oidc_login(self, body):
+        if not LOCAL or not SECURE:
+            raise PermissionError
+        with closing(self.connect()) as db, db:
+            cfg = providers.get(db, "oidc")
+            if (
+                not oidc.active(cfg)
+                or db.execute("select 1 from accounts where role='pending'").fetchone()
+            ):
+                raise PermissionError
+            if body.get("action") == "finish":
+                nonce = oidc.consume(db, cfg, body, self.sid)
+            elif body.get("action") != "begin":
+                raise ValueError
+
+        # Commit consumption before the exchange. Never hold a database slot
+        # while waiting for the identity provider, even on a failed login.
+        if body["action"] == "begin":
+            meta = oidc.discover(cfg)
+            with closing(self.connect()) as db, db:
+                result = oidc.begin(db, cfg, meta, self.sid)
+            return self.reply(result)
+        name, expires = oidc.exchange(cfg, body, nonce)
+        proof = f"oidc:{oidc.profile(cfg)}:{expires}"
+        with closing(self.connect()) as db, db:
+            if (
+                providers.get(db, "oidc") != cfg
+                or not providers.enrolled(db, name)
+                or expires <= time.time()
+                or db.execute("select 1 from accounts where role='pending'").fetchone()
+            ):
+                raise PermissionError
+            raw, csrf = self.store_session(db, name, "reader", proof)
+        return self.session_response(raw, csrf, max(0, expires - int(time.time())))
+
     def login(self):
         n = int(self.headers.get("Content-Length", "-1"))
         if (
@@ -143,6 +178,8 @@ class SessionMixin:
         if not isinstance(body, dict):
             raise ValueError
         provider = body.get("provider", "local")
+        if provider == "oidc":
+            return self.oidc_login(body)
         if LOCAL and provider == "oauth":
             with closing(self.connect()) as db:
                 if db.execute("select 1 from accounts where role='pending'").fetchone():
@@ -192,8 +229,6 @@ class SessionMixin:
         if not user:
             raise PermissionError
         name, role = user
-        raw, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
-        now = int(time.time())
         with closing(self.connect()) as db, db:
             proof = "jwt"
             if LOCAL and provider in ("ldap", "oauth"):
@@ -209,16 +244,25 @@ class SessionMixin:
                 ):
                     raise PermissionError
                 proof = row[2]
-            db.execute(
-                "delete from sessions where id=? or touched<=? or created<=?",
-                (self.sid, now - 900, now - 28800),
-            )
-            db.execute(
-                "insert into sessions values (?,?,?,?,?,?,?)",
-                (digest(raw), name, role, proof, digest(csrf), now, now),
-            )
+            raw, csrf = self.store_session(db, name, role, proof)
+        return self.session_response(raw, csrf, 28800)
+
+    def store_session(self, db, name, role, proof):
+        raw, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        now = int(time.time())
+        db.execute(
+            "delete from sessions where id=? or touched<=? or created<=?",
+            (self.sid, now - 900, now - 28800),
+        )
+        db.execute(
+            "insert into sessions values (?,?,?,?,?,?,?)",
+            (digest(raw), name, role, proof, digest(csrf), now, now),
+        )
+        return raw, csrf
+
+    def session_response(self, raw, csrf, age):
         self.send_response(200)
-        self.set_cookie(raw, 28800)
+        self.set_cookie(raw, age)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
         self.wfile.write(json.dumps({"csrf": csrf}).encode())
@@ -237,6 +281,18 @@ class SessionMixin:
             return None
         if not LOCAL:
             if proof != "jwt" or self.identify(self.auth) != (name, role):
+                return None
+        elif proof.startswith("oidc:"):
+            cfg = providers.get(db, "oidc")
+            _, binding, expires = proof.split(":")
+            if (
+                not SECURE
+                or role != "reader"
+                or not oidc.active(cfg)
+                or oidc.profile(cfg) != binding
+                or int(expires) <= now
+                or not providers.enrolled(db, name)
+            ):
                 return None
         elif proof.startswith(("ldap:", "oauth:")):
             source, _, revision = proof.partition(":")

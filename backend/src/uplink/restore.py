@@ -158,6 +158,8 @@ def restore(source, data, mirror):
                 verify(data / digest, digest)
                 blobs.publish(data / digest, digest)
                 count += 1
+        if db.execute("select to_regclass('public.oidc_flows')").fetchone()[0]:
+            db.execute("delete from oidc_flows")
         for table in ("sessions", "receivers", "clients"):
             if db.execute(f"select 1 from {table} limit 1").fetchone():
                 raise ValueError("Unexpected live credentials")
