@@ -48,6 +48,7 @@ async function administration(section) {
     );
     if (rev !== version) return;
     if (section === "integrations") {
+      if (data.local) oidcPanel(pane, data.oidcSite, data.oidc);
       for (const [id, title, description] of [
         ["local", "Local accounts", "Usernames and passwords managed in Users"],
         [
@@ -243,8 +244,8 @@ function groupForm(data, group) {
     group ? "Edit members" : "New group",
     "<label>Group name<input id=team required maxlength=64></label><small>Members</small><div id=people></div><button type=button id=person>+ Add member</button><p>Use local usernames, ldap/username or oauth/subject. External identities must match exactly.</p>",
     async () => {
-      const members = [...$("people").querySelectorAll("input")].map((input) =>
-        input.value.trim(),
+      const members = [...$("people").querySelectorAll("input")].map(
+        (input) => (input.dataset.prefix || "") + input.value.trim(),
       );
       if (new Set(members).size !== members.length)
         throw Error("List each member once.");
@@ -260,8 +261,25 @@ function groupForm(data, group) {
   $("team").value = group?.name || "";
   $("team").readOnly = !!group;
   $("person").onclick = () => fieldRow($("people"), data.users, null);
-  for (const name of group?.members || [])
-    fieldRow($("people"), data.users, null, name);
+  function addSubject(subject) {
+    const { row, value } = fieldRow($("people"), [], null, subject);
+    row.prepend(el("small", "OpenID Connect"));
+    value.dataset.prefix = data.oidcPrefix;
+    value.placeholder = "Exact subject (sub)";
+    value.setAttribute("aria-label", "OpenID subject");
+    value.maxLength = 200;
+    value.pattern = "[!-~]+";
+  }
+  if (data.oidcPrefix) {
+    const add = el("button", "+ Add OpenID subject", "", () => addSubject(""));
+    add.type = "button";
+    $("person").after(add);
+  }
+  for (const name of group?.members || []) {
+    if (data.oidcPrefix && name.startsWith(data.oidcPrefix))
+      addSubject(name.slice(data.oidcPrefix.length));
+    else fieldRow($("people"), data.users, null, name);
+  }
 }
 function providerForm(id, state) {
   const ldap = id === "ldap";
@@ -298,3 +316,58 @@ function providerForm(id, state) {
 }
 for (const section of adminViews)
   $(section).onclick = () => administration(section);
+
+function oidcPanel(pane, site, config) {
+  const card = el("section", "", "admincard");
+  const active =
+    config.enabled &&
+    config.issuer === site.issuer &&
+    config.redirect === site.redirect;
+  card.append(
+    el("small", active ? "Enabled" : "Off"),
+    el("h2", "OpenID Connect"),
+  );
+  pane.append(card);
+  if (!site.issuer) {
+    card.append(
+      el(
+        "p",
+        "Set auth.oidcIssuer and auth.consoleOrigin in Helm to allow browser sign-in.",
+      ),
+    );
+    return;
+  }
+  card.append(
+    el("p", site.issuer),
+    el("p", "Callback URL"),
+    el("code", site.redirect),
+    el(
+      "p",
+      "Use Add OpenID subject in Groups. Uplink adds this issuer prefix automatically.",
+    ),
+    el("code", site.prefix),
+    el("button", "Configure", "", () => {
+      edit(
+        "OpenID Connect",
+        "<label>Public client ID<input id=clientId maxlength=255 autocomplete=off></label>" +
+          "<label><span><input type=checkbox id=oidcEnabled> Enable browser sign-in</span></label>" +
+          "<p>Use authorization code with PKCE and fragment responses. Only enrolled readers can sign in. Saving ends all OpenID Connect sessions.</p>",
+        async () => {
+          await api("/integrations", {
+            name: "oidc",
+            client: $("clientId").value.trim(),
+            enabled: $("oidcEnabled").checked,
+            revision: config.revision,
+          });
+        },
+        "Save integration",
+      );
+      $("clientId").value = config.client || "";
+      $("oidcEnabled").checked = !!active;
+      $("oidcEnabled").onchange = () => {
+        $("clientId").required = $("oidcEnabled").checked;
+      };
+      $("oidcEnabled").onchange();
+    }),
+  );
+}

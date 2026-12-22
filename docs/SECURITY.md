@@ -2,7 +2,11 @@
 
 This preview requires a trusted operator and a private network. The default local authentication mode is for development. Never expose HTTP Basic credentials to untrusted networks. Use TLS at the edge and authenticated, encrypted service connections inside the cluster. The chart does not supply certificates or a mesh.
 
-## Enroll an identity provider
+## Browser identity preview
+
+In local mode, [OpenID Connect](ACCESS.md#browser-openid-connect-preview) supports enrolled readers alongside local accounts. Keep a recovery administrator. The provider must support public clients and S256 PKCE. Browser ID tokens never serve as API credentials. Disable the integration to revoke all of its sessions immediately. Issuer-side account removal alone can leave a session valid for up to 15 minutes.
+
+## Enroll an identity gateway
 
 Use an identity-aware gateway that authenticates the browser with your provider and forwards a signed access token as Authorization Bearer on every API and file request. Strip untrusted identity headers, enforce CSRF protection for browser sessions and allow streaming large requests. Configure your issuer to assign only the necessary Uplink scopes. The chart does not perform an interactive OAuth redirect itself.
 

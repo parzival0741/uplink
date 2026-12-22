@@ -56,6 +56,7 @@ flowchart LR
   L[Local account] --> V[Password verifier]
   V --> A[Account role]
   D[LDAP sign-in] --> B[Verified LDAPS bind]
+  O[Browser OIDC] --> C[Code exchange and ID token validation] --> M
   T[Gateway or API] --> J[Validate signed access token]
   B --> M[Require exact Uplink group membership]
   J --> M
@@ -67,7 +68,48 @@ flowchart LR
 Finish initial password rotation first. Enroll each external identity in at least one Uplink group. Membership enables login even when that group has no grants. Review inherited access **before** enrolling users. Configure **Integrations** with a reader or writer ceiling. Changes invalidate the provider's browser sessions.
 
 - **LDAP** uses a directory hostname, LDAPS port (typically 636) and a DN such as `uid={user},ou=people,dc=example,dc=org`. Trust the directory CA in Uplink's runtime. Add `ldap/alex` in Groups. Sign in with LDAP and username alex. For Basic auth use ldap/alex. No service password or automatic directory group sync is used. See [ldap3 TLS](https://ldap3.readthedocs.io/en/latest/ssltls.html).
-- **OAuth** uses an HTTPS issuer, audience and RSA public PEM file. Add `oauth/<exact sub>` in Groups. A gateway supplies the access token on every browser request or API clients send Bearer tokens. The same [token validation requirements](SECURITY.md) apply. The provider ceiling also limits admin scopes. Uplink does not start a browser authorization-code redirect.
+- **OAuth** uses an HTTPS issuer, audience and RSA public PEM file. Add `oauth/<exact sub>` in Groups. A gateway supplies the access token on every browser request or API clients send Bearer tokens. The same [token validation requirements](SECURITY.md) apply. The provider ceiling also limits admin scopes. This gateway option is separate from browser OpenID Connect.
 - The Helm JWT-only mode remains a separate deployment choice. It uses raw subjects and deployment-managed keys. Audit grants and remove old mappings before switching issuers or modes. Provider names alone do not isolate two different issuers over time.
 
 Directory membership changes outside Uplink do not revoke an existing LDAP session immediately. Remove enrollment in Uplink or disable the provider to cut off subsequent checks. Use TLS and a trusted gateway. Validate against your directory and issuer before rollout.
+
+## Browser OpenID Connect preview
+
+This optional 0.17 feature lets enrolled readers sign in with an organization account. Local admin access stays available. A reader can see repositories that inherit unrestricted read access. Review policies before enrolling anyone.
+
+1. Register a public client using authorization code, S256 PKCE, the openid scope and fragment response mode. Register only the exact callback `https://repo.example.org/sign-in`. Do not add a wildcard or client secret.
+2. Set the trusted issuer and canonical browser origin in the deployment. Use the same settings on the API and transfer replicas.
+
+```yaml
+auth:
+  mode: local
+  secureCookie: true
+  oidcIssuer: https://id.example.org/realms/team
+  consoleOrigin: https://repo.example.org
+```
+
+3. Complete local administrator password rotation. Go to **Integrations → OpenID Connect → Configure**, confirm the issuer and callback, enter the public client ID, enable sign-in and save.
+4. Under **Groups**, select **Add OpenID subject** and enter the exact subject claim for this client. Uplink includes an issuer-specific prefix automatically. Check the group's policies. Use the subject, even if the user's email changes.
+5. Open a private browser window and choose **Continue with OpenID Connect**. Verify the expected repository list and confirm that publishing is denied.
+
+The issuer must provide discovery, authorization, token and JWKS endpoints on the same HTTPS origin with no query parameters or redirects on server requests. The chart targets publicly resolvable issuers. ID tokens must use RS256, a unique key ID, a single audience matching the client ID and a fresh issue time. Subjects must be 1–200 printable non-space ASCII characters. The gateway JWT option retains its existing pinned key.
+
+```mermaid
+sequenceDiagram
+    participant B as Browser tab
+    participant A as Uplink API
+    participant I as Identity provider
+    B->>A: Start sign-in
+    A->>I: Verify discovery metadata
+    A-->>B: Authorization URL and tab verifier
+    B->>I: Sign in with PKCE challenge
+    I-->>B: Code and state in sign-in fragment
+    B->>A: Submit code and verifier once
+    A->>I: Exchange code and fetch current signing keys
+    A->>A: Validate token and group enrollment
+    A-->>B: Secure session cookie and tab token
+```
+
+The callback expires after five minutes. Uplink consumes it before the token exchange. On an outage, restart sign-in. Uplink checks keys during each new login. Existing sessions end at token expiry or 15 minutes, whichever comes first. Removing the last group or disabling the integration revokes access. Uplink does not request a refresh token or sign the browser out of the identity provider.
+
+For rollback, disable the integration first and confirm the local administrator can sign in. Restore the previous Helm revision. The additive provider row and transient oidc_flows table may remain. Backups omit pending flows. See [OpenID Connect Core](https://openid.net/specs/openid-connect-core-1_0.html) and [OAuth security guidance](https://www.rfc-editor.org/rfc/rfc9700.html).

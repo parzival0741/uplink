@@ -23,6 +23,10 @@ Use a PostgreSQL endpoint with session affinity, never transaction pooling for w
 
 Before switching from a pre-0.16 chart, let active backups and transfers finish. Stop the old worker and wait for its pod to exit before enabling the new workers. Reverse this sequence for rollback. Older workers lack ownership locks. Update network policy selectors for the new deployment names using [the example](../examples/single-node-policy.yaml). For backups in split mode use a mirror volume mountable from both pods. With ReadWriteOnce keep those pods on one node. Use ReadWriteMany for separate nodes. Do not use ReadWriteOncePod for the shared mirror.
 
+## Optional browser sign-in
+
+For 0.17.0-alpha.1 use the chart and both images built from this branch. The commands below refer to stable 0.16.1. Set `auth.oidcIssuer` and `auth.consoleOrigin` together in local mode with secure cookies. See [enrollment and rollback](ACCESS.md#browser-openid-connect-preview).
+
 ## Prerequisites
 
 Start with [bootstrap instructions](QUICKSTART.md). Review [storage choices](STORAGE.md) and the [TLS profile](TLS.md).

@@ -24,11 +24,15 @@ See the [scale trials](SCALE.md) and [release qualification](VERIFICATION.md#016
 
 Follow-up work before 1.0 includes reducing the routing gap when a node fails, detecting abandoned staging files safely, qualifying independent database and storage failover, and measuring sustained mixed writes and multiple identities at saturation. The fixed-rate trial used two transfer replicas. The one-to-ten sweep used closed-loop clients.
 
+## 0.17 · Identity in progress
+
+The [browser sign-in preview](ACCESS.md#browser-openid-connect-preview) adds optional OpenID Connect and signing key rotation for enrolled readers. The first acceptance run used a disposable TLS issuer. Before release, verify a real provider and multi-replica callback, review the authentication changes independently and test throughput and outage behavior under load.
+
 ## Remaining milestones
 
 | Release | Acceptance evidence |
 |---|---|
-| 0.17 · Identity | Browser OIDC, issuer key rollover, LDAP group sync, short-lived service identities, access simulation, throttling and tamper-resistant audit export. Test revocation and failed-provider behavior. |
+| 0.17 · Identity | Real-provider OIDC qualification, gateway key rollover, LDAP group sync, short-lived service identities, access simulation, throttling and tamper-resistant audit export. Test revocation and failed-provider behavior. |
 | 0.18 · Packages | Complete Maven and APT proxy and virtual workflows, npm and NuGet. Verify native clients, private upstream access and offline installs. Test signed RPM metadata, errata and snapshots. |
 | 0.19 · Replication | OCI and Helm transfers, event triggers, topology, bandwidth controls, reconciliation, conflict and deletion policies, loop prevention and revocation tests. |
 | 0.20 · Supply chain | Quarantine, SBOMs, signature and license checks, vulnerability decisions, recorded exceptions and blocked-download explanations. |

@@ -8,6 +8,8 @@ Apache-2.0 artifact repository and browser console. **0.16.1** serves Python whe
 
 See [the 0.16 scale experiments](docs/SCALE.md) and [split-worker deployment](docs/HELM.md#background-workers).
 
+The **0.17.0-alpha.1** branch adds optional [OpenID Connect browser sign-in](docs/ACCESS.md#browser-openid-connect-preview). The stable release remains 0.16.1.
+
 ## Repository layout
 
 | Directory | Purpose |

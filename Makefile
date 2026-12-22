@@ -1,5 +1,5 @@
 REGISTRY ?= local
-VERSION ?= 0.16.1
+VERSION ?= 0.17.0-alpha.1
 
 .PHONY: package images push
 package:
@@ -23,6 +23,7 @@ test:
 
 test-browser:
 	$(PYTHON) tests/integration/browser_sessions.py
+	$(PYTHON) tests/integration/browser_oidc.py
 
 test-chart:
 	helm lint charts/uplink --strict

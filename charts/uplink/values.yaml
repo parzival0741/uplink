@@ -1,6 +1,6 @@
 # Build and publish both images before installing.
-image: uplink:0.16.1
-webImage: uplink-web:0.16.1
+image: uplink:0.17.0-alpha.1
+webImage: uplink-web:0.17.0-alpha.1
 
 # Pre-created Secret and PVC names in the release namespace.
 existingSecret: uplink-config
@@ -38,6 +38,9 @@ auth:
   audience: ""
   publicKeySecret: uplink-issuer
   secureCookie: true
+  # Optional browser OpenID Connect in local mode. Set both, then enable in Integrations.
+  oidcIssuer: ""
+  consoleOrigin: ""
 # Exact private HTTPS upstream host:port pairs, comma separated.
 privateOrigins: ""
 

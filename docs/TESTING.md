@@ -6,6 +6,10 @@ Use `make test` with cryptography and PyJWT installed for TLS and token tests. R
 
 Use a fresh disposable PostgreSQL database only. The test writes example users, repositories and file records. Install psycopg[binary] and playwright into a virtual environment, then run `playwright install chromium`. With DATABASE_URL pointing at that empty database, run `PYTHONPATH="$PWD/backend/src" python tests/integration/integration.py` on an isolated test host. Ports 18080–18082 and 18084 must be free. The test stops the management API during transfers and exercises the console in all-in-one mode. It does not deploy Kubernetes.
 
+### Browser sign-in preview
+
+Run `make test-browser` to exercise both local and OpenID Connect sign-in. [The OIDC test](../tests/integration/browser_oidc.py) starts two TLS listeners on dynamic loopback ports and pins its disposable certificate in Chromium. It covers GUI configuration, provider downtime, state mismatch, missing enrollment, signing key rotation, removal and re-enrollment, and provider shutdown. [Protocol tests](../tests/unit/test_oidc.py) check PKCE, callback expiry and replay, session replacement, key selection, token claims and discovery boundaries. These fixtures do not certify commercial provider or proxy compatibility.
+
 ## Request coverage
 
 [The HTTP allowlist](../backend/src/uplink/http_policy.py) has 36 exact routes and six path prefixes. [The endpoint suite](../tests/unit/test_http.py) starts a real loopback listener with a temporary database. Its inventory check fails when a route is added without a matching test case. Every listed route gets an unsupported-method check. Expectations vary with the operation.
