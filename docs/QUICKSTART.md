@@ -37,8 +37,8 @@ kubectl -n uplink create secret generic uplink-registry --from-file=secret="$KEY
 make push REGISTRY="$REGISTRY"
 helm upgrade --install uplink charts/uplink -n uplink \
   -f examples/secure-values.yaml \
-  --set-string image="$REGISTRY/uplink:0.16.0" \
-  --set-string webImage="$REGISTRY/uplink-web:0.16.0" --wait --atomic
+  --set-string image="$REGISTRY/uplink:0.16.1" \
+  --set-string webImage="$REGISTRY/uplink-web:0.16.1" --wait --atomic
 kubectl -n uplink get deploy
 kubectl -n uplink port-forward service/uplink-web 8443:8080
 ```

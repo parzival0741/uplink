@@ -189,3 +189,13 @@ The volume check limits routing to a stalled mount after detection. It cannot pr
 ### Upgrade and rollback
 
 This release adds no catalog migration. Confirm a recent encrypted backup and independent recovery key before upgrading. Stop older workers before enabling split mode. Budget PostgreSQL connections across all replicas, including rolling replacements. Preserve the prior Helm revision and values. For an application rollback, stop the new workers, confirm catalog compatibility and restore the previous Helm revision. Use a separate empty recovery target for a data restore. See [deployment](HELM.md) and [recovery](BACKUPS.md).
+
+## 0.16.1 sign-in failover
+
+The 0.16.0 client timed out opening a TCP connection to the web Service before sending the session POST. This identifies the failing hop but does not identify the destination pod. With local HTTP routing alone, a repeat run also exposed DNS failures. The API could not resolve PostgreSQL, gateway probes stalled and the healthy worker lost its ready gateway. The first diagnostic script omitted the CSRF header on a follow-up read. We excluded that run from pass counts.
+
+For the corrected run on three k0s VMs, use the [local routing profile](HELM.md#keeping-sign-in-reachable-during-worker-loss) and confirm both TCP and UDP DNS routes reach the local resolver on each worker. Use a disposable HTTP namespace with synthetic credentials, a rotated local admin password, 1,000 repositories and no outside traffic. Run [session_failover.py](../tests/integration/session_failover.py) from the surviving worker against the web Service name, passing the name as the first argument. Inject SCALE_PASSWORD securely and set UPLINK_DISPOSABLE_DB=1. Do not run against production.
+
+After the first sample, power off the peer during an incomplete overwrite. Keep it down until Kubernetes reports NotReady and a separate gateway write and read complete. Bring it back and compare both replicas. Each sample requires a fresh login within ten seconds, a successful authenticated repository list and an anonymous 401. A timeout, skipped assertion or unexpected status fails the drill. No authentication request is replayed.
+
+On December 22, the corrected test passed all 16 samples at seven-second intervals. Session responses took 155–186 ms. Both workers served the original content and the file uploaded while the peer was offline. This measures one internal Service path on a single physical host. Public ingress, identity provider outages and loss of the database host need separate tests.

@@ -1,6 +1,6 @@
 # Build and publish both images before installing.
-image: uplink:0.16.0
-webImage: uplink-web:0.16.0
+image: uplink:0.16.1
+webImage: uplink-web:0.16.1
 
 # Pre-created Secret and PVC names in the release namespace.
 existingSecret: uplink-config
@@ -16,6 +16,8 @@ maxConnections: 32
 # PostgreSQL sessions per backend process, including telemetry.
 databaseConnections: 12
 transferNodeSelector: {}
+# On Kubernetes 1.35+, spread HTTP pods across transfer nodes and prefer local routes.
+preferSameNode: false
 replicas:
   web: 2
   api: 2

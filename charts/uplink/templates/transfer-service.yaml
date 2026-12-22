@@ -6,6 +6,9 @@ kind: Service
 metadata:
   name: {{ $id }}
 spec:
+  {{- if .Values.preferSameNode }}
+  trafficDistribution: PreferSameNode
+  {{- end }}
   selector:
     app: {{ $id }}
   ports:

@@ -6,14 +6,46 @@ import unittest
 import yaml
 
 
-def render(*settings):
+def render(*settings, version=None):
     args = ["helm", "template", "lab", "charts/uplink"]
+    if version:
+        args.extend(["--kube-version", version])
     for setting in settings:
         args.extend(["--set", setting])
-    return subprocess.run(args, capture_output=True, text=True)
+    return subprocess.run(args, check=False, capture_output=True, text=True)
 
 
 class Chart(unittest.TestCase):
+    def test_local_session_routing(self):
+        settings = ["preferSameNode=true", "transferNodeSelector.pool=workers"]
+        self.assertNotEqual(render(*settings, version="1.33").returncode, 0)
+        self.assertNotIn("trafficDistribution:", render().stdout)
+        result = render(*settings, version="1.35")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        services = set()
+        for doc in yaml.safe_load_all(result.stdout):
+            name = doc["metadata"]["name"]
+            if doc["kind"] == "Service":
+                services.add(name)
+                self.assertEqual(doc["spec"]["trafficDistribution"], "PreferSameNode")
+            if doc["kind"] == "Deployment":
+                spec = doc["spec"]["template"]["spec"]
+                if name == "lab-worker":
+                    self.assertNotIn("nodeSelector", spec)
+                    continue
+                self.assertEqual(spec["nodeSelector"], {"pool": "workers"})
+                (spread,) = spec["topologySpreadConstraints"]
+                self.assertEqual(spread["labelSelector"]["matchLabels"]["app"], name)
+        self.assertEqual(services, {"lab-api", "lab-web", "lab-transfer"})
+        session = result.stdout.split("location = /session {")[1].split("}")[0]
+        for rule in (
+            "proxy_next_upstream off",
+            "proxy_connect_timeout 2s",
+            "proxy_read_timeout 15s",
+            "limit_req_status 429",
+        ):
+            self.assertIn(rule, session)
+
     def test_transfer_placement(self):
         result = render("transferNodeSelector.transfer=enabled")
         self.assertEqual(result.returncode, 0, result.stderr)

@@ -35,9 +35,8 @@ spec:
       labels:
         app: {{ $id }}
     spec:
-      {{- if and (eq $role "transfer") $.Values.transferNodeSelector }}
-      nodeSelector:
-        {{- toYaml $.Values.transferNodeSelector | nindent 8 }}
+      {{- if or (eq $role "transfer") (and $http $.Values.preferSameNode) }}
+      {{- include "uplink.httpPlacement" (dict "values" $.Values "id" $id) | nindent 6 }}
       {{- end }}
       automountServiceAccountToken: false
       securityContext:
