@@ -1,4 +1,4 @@
-# 0.16 alpha · Scale and recovery
+# 0.16 · Scale and recovery
 
 ## Findings
 
@@ -108,6 +108,10 @@ In the disposable transfer pod after seeding, use the same environment as the ca
 python /tmp/catalog_scale.py 1000000 --seconds 86400 --rate 2 --concurrency 8
 ```
 
-## Remaining validation
+## Endurance result
 
-Startup routing, abrupt node loss during writes, database saturation, workload isolation, sustained fixed-rate tests, large transfers, multiple identities, cold upstream misses, real package clients and the 24-hour soak remain open. Measure CPU, memory, disk, network, queue depth and per-query costs continuously during those trials. Pod replacement on a healthy node is not a node-failure test.
+The 24-hour alpha.5 trial ran from 21 December 2026 at 18:25 UTC to 22 December at 18:25 UTC. All 172,800 scheduled operations ran with no unexpected responses and no skipped slots. Of those, 103,680 matched the expected file content, 34,560 returned matching search results and 34,560 rejected anonymous reads with HTTP 401. Successful request p50, p95 and p99 were 27.06, 44.17 and 56.20 ms. [Hourly results](endurance-0.16.csv) use consecutive groups of 7,200 completed requests.
+
+First to last hour median available guest memory changed from 672 to 647 MiB on the controller, 542 to 507 MiB on worker 2 and 505 to 458 MiB on worker 3. Guest memory includes page cache and other processes. These readings cannot isolate a leak. A parallel series of 15-second samples at 10, 30, 60 and 90 requests/s returned 2,849 correct responses. The client skipped one slot at 90/s. Do not treat 90/s as a validated sustained rate.
+
+See [release qualification](VERIFICATION.md#0160-release-qualification) for the subsequent failure tests. Further trials should include sustained writes, multiple identities, upstream misses, physical object cardinality, database saturation and independent failure domains.

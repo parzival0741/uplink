@@ -1,6 +1,6 @@
 # Build and publish both images before installing.
-image: uplink:0.16.0-alpha.5
-webImage: uplink-web:0.16.0-alpha.5
+image: uplink:0.16.0
+webImage: uplink-web:0.16.0
 
 # Pre-created Secret and PVC names in the release namespace.
 existingSecret: uplink-config
