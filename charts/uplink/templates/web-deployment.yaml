@@ -40,6 +40,8 @@ spec:
               scheme: {{ ternary "HTTPS" "HTTP" $.Values.tls.enabled }}
               port: 8080
             timeoutSeconds: 5
+            successThreshold: 2
+            periodSeconds: 5
           volumeMounts:
             {{- if $.Values.tls.enabled }}
             - name: tls

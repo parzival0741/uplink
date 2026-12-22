@@ -1,4 +1,8 @@
-# Uplink 0.9 verification on k0s
+# Uplink verification on k0s
+
+See [0.16.0 release qualification](#0160-release-qualification) and [scale measurements](SCALE.md).
+
+## 0.9 test environment
 
 The test used a single k0s node in a VM with four vCPUs and about 5.8 GiB of memory. The live test and recovery deployments use separate namespaces, databases and data volumes. Both use the filesystem package provider. The original local console is a separate deployment.
 
@@ -153,3 +157,35 @@ Local regression checks passed 50 unit and HTTP tests, three chart tests, strict
 On single-node k0s we attached an 80 GiB encrypted virtual disk, reserved a 76 GiB local PV with a worker-only PVC and byte-compared the migrated daily archive. We ran three sequential backups in a separate folder with retention set to two. Each completed in 28 seconds at 5,825,062,778 bytes. The oldest was marked expired and removed. The daily archive remained intact. We returned the live settings to manual, daily folder, keep seven.
 
 The live PostgreSQL ingress policy rejected the initial test Job. We kept that policy and ran two fresh Jobs with independent loopback PostgreSQL 16 instances, read-only archive mounts and separate output directories. Both retained archives restored three repositories, two accounts, zero sessions and disabled schedules. Each restored 5,637,144,576-byte artifact and mirror matched SHA-256 `2ca303b6d643b335d6b45d5b8a627844dd118a637abaeb9bd34785cb47c15931`. This exercise validates recovery of the catalog and files. It did not cut over live traffic or simulate the loss of the host.
+
+## 0.16.0 release qualification
+
+On December 22, 2026, the three-VM k0s lab upgraded from 0.16.0-alpha.5 to 0.16.0. The controller hosted PostgreSQL 16 and an encrypted NFS export. One transfer ran on each of two workers. We used isolated HTTP with synthetic data. The preceding [24-hour endurance run](SCALE.md#endurance-result) was on alpha.5. The release build passed 58 unit and HTTP tests, seven chart tests and Chromium session checks.
+
+### Abrupt worker loss
+
+1. In a disposable generic repository, write a deterministic 1 MiB file. Verify the acknowledged bytes and rejection of anonymous GET and PUT. Open an overwrite directly to the worker with a declared size of 32 MiB, send 3 MiB of different bytes and leave the request open.
+2. Confirm the staging file reached 3,145,728 bytes in the transfer pod. Power off only that test VM without draining. Wait for Kubernetes to report NotReady. Keep the controller and the other worker online.
+3. Test through the gateway while the VM is down. After reboot, discover the new pod IP. Compare the original bytes through each worker and the gateway. Write another file through the gateway and read it from both pods. Repeat the anonymous checks.
+
+Both abrupt stops preserved the previously acknowledged content. A sign-in timed out during the first transition. On the second run, a new gateway session, upload and read succeeded while the failed worker was still down, about 83 seconds after power loss. Both pods served that upload after rejoin. Anonymous reads and writes returned 401. This demonstrates recovery with a routing interruption. Clients should check the digest before retrying an interrupted upload.
+
+### Release artifacts
+
+The lab used these local linux/amd64 containerd manifest digests. Build the images in your own registry using the [Helm guide](HELM.md). Rebuilds may differ because the base images can change.
+
+| Artifact | SHA-256 |
+|---|---|
+| uplink:0.16.0 | `63037877816a4fded90df70b2c4852ed0532b98893bd21b7255436f1644ab76c` |
+| uplink-web:0.16.0 | `a1d3475c8967d53f48ba656832c1ff6531dba678159b7ae0bd7a39fac181687d` |
+| uplink-0.16.0.tgz | `d9cce86a3f268ab6aea88fe4ce6374528459fbdfc3d7b22a606862be0a6660c8` |
+
+### Shared storage interruption
+
+In the same test lab we disconnected NFS during another incomplete overwrite. The transfer readiness endpoints returned 503 and the gateway probes failed. Kubernetes removed both transfer replicas and both gateways from ready service. PostgreSQL remained online. NFS restarted after 42 seconds. Both transfer pods and both gateways were ready again about 21 seconds later without rolling deployments. The gateway and both transfers returned the original content. New writes were readable on both workers. Anonymous GET and PUT still returned 401.
+
+The volume check limits routing to a stalled mount after detection. It cannot prevent timeouts during detection or provide redundant storage. Use independent storage for shared deployments. Inspect interrupted temporary files when all writers are stopped. Do not delete staging files during an active transfer.
+
+### Upgrade and rollback
+
+This release adds no catalog migration. Confirm a recent encrypted backup and independent recovery key before upgrading. Stop older workers before enabling split mode. Budget PostgreSQL connections across all replicas, including rolling replacements. Preserve the prior Helm revision and values. For an application rollback, stop the new workers, confirm catalog compatibility and restore the previous Helm revision. Use a separate empty recovery target for a data restore. See [deployment](HELM.md) and [recovery](BACKUPS.md).

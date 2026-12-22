@@ -260,9 +260,12 @@ class SessionMixin:
         with closing(self.connect()) as db, db:
             user = self.validate(db, page)
             if user and not page:
+                # Timestamps have second precision. Concurrent downloads from
+                # one tab should not serialize on identical timestamp writes.
+                now = int(time.time())
                 db.execute(
-                    "update sessions set touched=? where id=?",
-                    (int(time.time()), self.sid),
+                    "update sessions set touched=? where id=? and touched<?",
+                    (now, self.sid, now),
                 )
             return user
 

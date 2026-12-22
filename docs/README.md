@@ -12,6 +12,7 @@ Start with [your first upload and download](QUICKSTART.md) or inspect [the verif
 | Protect data | [Backup and restore](BACKUPS.md) · [Replication](REPLICATION.md) |
 | Understand the implementation | [Architecture and diagram index](ARCHITECTURE.md) · [Engineering decisions](ENGINEERING.md) |
 | Check a build | [Endpoint tests and hardening evidence](TESTING.md) |
+| Review the scale lab | [0.16 measurements](SCALE.md) |
 | Review a change and release safely | [Change control](CHANGES.md) |
 | Monitor service health | [Visibility and heat maps](OBSERVABILITY.md) |
 

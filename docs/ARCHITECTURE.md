@@ -26,6 +26,23 @@ flowchart TD
 
 The data PVC remains necessary in object mode. Storage and deployment choices are covered in [storage](STORAGE.md). The worker handles [replication](REPLICATION.md), [online backups](BACKUPS.md) and telemetry cleanup. Each has a separate diagram.
 
+## Background work in split mode
+
+```mermaid
+flowchart LR
+    DB[(PostgreSQL)] -->|pending copies and peer rules| R[Replication]
+    DB -->|retention and index tasks| I[Maintenance]
+    DB -->|queued jobs and catalog snapshot| B[Backup]
+    R -->|write| M[(Mirror)]
+    M -->|read only| B
+    D[(Artifact data)] --> B
+    D --> I
+    D --> R
+    B --> A[(Encrypted archives)]
+```
+
+Each role owns a distinct session lock. A second pod waits before starting the same work. The API and transfer services continue to serve requests during a role restart. See [worker deployment](HELM.md#background-workers) for migration and availability limits.
+
 ## From publish to install
 
 ```mermaid

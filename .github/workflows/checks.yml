@@ -73,4 +73,6 @@ jobs:
           PGPASSWORD: disposable-test-password
           STAGING_DIR: ${{ runner.temp }}
           UPLINK_DISPOSABLE_DB: "1"
-        run: make test-recovery
+        run: |
+          make test-recovery
+          PYTHONPATH=backend/src python tests/integration/online_recovery.py

@@ -90,7 +90,16 @@ data:
         proxy_pass http{{ if .Values.tls.enabled }}s{{ end }}://{{ $name }}-transfer:8080/registry-check;
       }
       {{- end }}
-      location = /ready { return 200 'ready'; }
+      location = /_transfer_ready {
+        internal;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_pass http{{ if .Values.tls.enabled }}s{{ end }}://{{ $name }}-transfer:8080/ready;
+      }
+      location = /ready {
+        auth_request /_transfer_ready;
+        proxy_pass http{{ if .Values.tls.enabled }}s{{ end }}://{{ $name }}-api:8080/ready;
+      }
       location ~ ^/(files|deb|maven|rpm|pypi|receive)/ { proxy_pass http{{ if .Values.tls.enabled }}s{{ end }}://{{ $name }}-transfer:8080; }
       location / { proxy_pass http{{ if .Values.tls.enabled }}s{{ end }}://{{ $name }}-api:8080; }
     }

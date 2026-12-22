@@ -106,6 +106,9 @@ def restore(source, data, mirror):
         subprocess.run(
             [
                 "pg_restore",
+                # Uplink owns the public catalog. Infrastructure extensions
+                # such as pg_stat_statements belong to the database operator.
+                "--schema=public",
                 "--no-owner",
                 "--no-privileges",
                 "-f",

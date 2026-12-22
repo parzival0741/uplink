@@ -19,6 +19,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from uplink import (
+    workers,
     assignments,
     backup,
     blobs,
@@ -38,6 +39,8 @@ from uplink import (
     transfers,
     upstream,
 )
+from uplink.connections import Budget, Busy
+from uplink.volume_health import VolumeHealth
 from uplink.http_policy import LimitedServer, allowed
 from uplink.sessions import (
     COOKIE,
@@ -48,6 +51,7 @@ from uplink.sessions import (
 from uplink.sessions import authorized as authorized
 
 ROOT = Path("data")
+volume_health = VolumeHealth(ROOT)
 MIRROR = Path(os.getenv("UPLINK_MIRROR", "data/mirror"))
 
 
@@ -55,17 +59,14 @@ ROLE = os.getenv("UPLINK_ROLE", "all")
 DSN = os.getenv("DATABASE_URL")
 if ROLE != "all" and not DSN:
     raise RuntimeError("Split services require DATABASE_URL")
-if DSN:
-    import psycopg
 
-    class PostgreSQL(psycopg.Connection):
-        def execute(self, query, params=None):
-            return super().execute(query.replace("?", "%s"), params)
+if DSN:
+    budget = Budget(int(os.getenv("UPLINK_DB_CONNECTIONS", "12")))
 
 
 def connect():
     if DSN:
-        return PostgreSQL.connect(DSN, connect_timeout=5)
+        return budget.open(DSN)
     return sqlite3.connect(ROOT / "index.db", timeout=30)
 
 
@@ -320,6 +321,10 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
         activity.begin()
         try:
             self.process_http()
+        except Busy:
+            if not hasattr(self, "status"):
+                self.send_error(503)
+            self.close_connection = True
         finally:
             telemetry.observe(self, started)
 
@@ -350,6 +355,8 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             return self.end_headers()
         if self.path == "/ready" and self.command == "GET":
+            if ROLE == "transfer" and not volume_health.ready():
+                return self.send_error(503)
             with closing(connect()) as db:
                 db.execute("select 1 from repos limit 1")
             return self.reply(True)
@@ -746,19 +753,22 @@ class Handler(sessions.SessionMixin, BaseHTTPRequestHandler):
 def main():
     init()
     telemetry.start(connect, ROLE)
-    if ROLE in ("all", "worker"):
-        threading.Thread(
-            target=lifecycle.worker, args=(connect, ROOT), daemon=True
-        ).start()
-        threading.Thread(target=peers.worker, args=(connect, ROOT), daemon=True).start()
-    if ROLE == "worker":
-        if os.getenv("UPLINK_BACKUP") == "1":
-            threading.Thread(
-                target=backup.run, args=(connect, ROOT, MIRROR), daemon=True
-            ).start()
-        worker()
+    if ROLE == "transfer":
+        volume_health.start()
+    if ROLE in ("worker", *workers.LOCKS):
+        selected = workers.tasks(ROLE, os.getenv("UPLINK_BACKUP") == "1")
+        jobs = {
+            "maintenance": [lambda: lifecycle.worker(connect, ROOT)],
+            "replication": [worker],
+            "backup": [lambda: backup.run(connect, ROOT, MIRROR)],
+        }
+        if os.getenv("UPLINK_REPLICATION_KEY"):
+            jobs["replication"].append(lambda: peers.worker(connect, ROOT))
+        workers.supervise(connect, {task: jobs[task] for task in selected})
     elif ROLE in ("all", "transfer", "api"):
         if ROLE == "all":
+            for run in (lifecycle.worker, peers.worker):
+                threading.Thread(target=run, args=(connect, ROOT), daemon=True).start()
             threading.Thread(target=worker, daemon=True).start()
         server = LimitedServer(
             (
