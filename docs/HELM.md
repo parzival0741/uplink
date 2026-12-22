@@ -37,9 +37,9 @@ Run from a checkout with Docker, Make, kubectl and Helm. Set REGISTRY to a regis
 export REGISTRY=registry.example.org/team
 make push REGISTRY="$REGISTRY"
 make package
-helm upgrade --install uplink ./uplink-0.16.0.tgz \
-  --set-string image="$REGISTRY/uplink:0.16.0" \
-  --set-string webImage="$REGISTRY/uplink-web:0.16.0" --wait
+helm upgrade --install uplink ./uplink-0.16.1.tgz \
+  --set-string image="$REGISTRY/uplink:0.16.1" \
+  --set-string webImage="$REGISTRY/uplink-web:0.16.1" --wait
 kubectl port-forward service/uplink-web 8080:8080
 ```
 
@@ -48,7 +48,7 @@ For loopback-only HTTP testing set `--set auth.secureCookie=false` on the initia
 Scale only the transfer tier with the same chart version.
 
 ```bash
-helm upgrade uplink ./uplink-0.16.0.tgz --reset-then-reuse-values --set replicas.transfer=8 --wait
+helm upgrade uplink ./uplink-0.16.1.tgz --reset-then-reuse-values --set replicas.transfer=8 --wait
 kubectl get deployments
 ```
 
@@ -118,3 +118,24 @@ The catalog stores AES-GCM ciphertext bound to the repository and upstream URL. 
 The gateway checks both backend services and requires two successful probes before joining the Service. Each backend checks PostgreSQL. Each transfer process separately writes and syncs a temporary file on its data mount every five seconds. A failed check or 20 seconds without a completed check makes that transfer return HTTP 503 on /ready. A single daemon thread runs this check so a stuck mount cannot consume all HTTP threads through repeated probes. This does not validate remote object storage or guarantee every network path is healthy.
 
 Use an independent storage host for sustained NFS workloads. During an upgrade, inspect the rendered selection rules and confirm eligible nodes have capacity. Keep a copy of the previous values and Helm revision. The search change uses the existing primary key and introduces no schema migration. Rolling back to alpha.3 loses the new readiness checks and session limits.
+
+## Keeping sign-in reachable during worker loss
+
+In Kubernetes 1.35 or newer, set `preferSameNode: true` to prefer local ready endpoints for the web, API and transfer Services. The default is false to preserve existing placement. With this option, all three deployments use `transferNodeSelector` and spread each tier by hostname. Confirm the selected nodes can host all three tiers, including rollout capacity. For a two-worker pool labeled `transfer=enabled`, merge these settings into your existing values.
+
+```yaml
+preferSameNode: true
+transferNodeSelector:
+  transfer: enabled
+replicas:
+  web: 2
+  api: 2
+  transfer: 2
+```
+
+Use at least one replica of each tier per eligible node. Check placement after every scale or rollout. Spread constraints apply at scheduling time and do not rebalance existing pods. [Kubernetes traffic distribution](https://kubernetes.io/docs/reference/networking/virtual-ips/#traffic-distribution) is a preference. A node without a local endpoint can still route to a failed peer during failure detection.
+
+- Provide healthy DNS on every worker. In the disposable k0s lab we used one CoreDNS replica per node and `PreferSameNode` on the DNS Service. Configure the equivalent through your cluster manager. The chart leaves cluster DNS alone. Check that the setting survives reconciliation.
+- Verify the actual ingress path. Ingress controllers that route to Pod IPs directly can bypass Service hints. Configure health checks, short connection timeouts and removal of unavailable gateways. Never replay a submitted session POST. It can change a password.
+- Check the Service endpoints and their node hints with `kubectl get endpointslices -o yaml` in the release namespace. Verify gateway readiness and database hostname resolution from each surviving worker. Test through the public hostname separately.
+- To revert placement, set `preferSameNode: false` and restore your earlier replica counts. Keep working DNS redundancy.

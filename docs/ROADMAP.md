@@ -1,6 +1,6 @@
 # Uplink roadmap to 1.0
 
-**0.16.0 · scale and recovery.** The review deployment remains on 0.15.1. These are proposed milestones with acceptance criteria, not delivery dates. Track evidence in [Verification](VERIFICATION.md) and use [Change control](CHANGES.md) for each release.
+**0.16.1 · sign-in availability.** The review deployment remains on 0.15.1. These are proposed milestones with acceptance criteria, not delivery dates. Track evidence in [Verification](VERIFICATION.md) and use [Change control](CHANGES.md) for each release.
 
 ## What works today
 
@@ -13,6 +13,10 @@
 ## Before the next shared deployment
 
 Require review and passing checks on main. Confirm confidential vulnerability reporting, encrypted cluster Secrets, TLS between services and PostgreSQL, separate recovery key custody and a tested restore. Rehearse database migrations without superuser access. Keep loopback exceptions confined to the lab. Review the [security boundaries](SECURITY.md).
+
+## 0.16.1 · Sign-in availability
+
+Priority for the 0.16 line. Require fresh logins, authenticated reads and anonymous denials during abrupt worker loss. See [test results](VERIFICATION.md#0161-sign-in-failover) and [required deployment settings](HELM.md#keeping-sign-in-reachable-during-worker-loss). Verify external ingress behavior before claiming end-to-end failover.
 
 ## 0.16 · Scale and failure recovery
 

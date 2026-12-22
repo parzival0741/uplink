@@ -10,7 +10,6 @@ import time
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
-
 from readiness import wait_for_http
 
 
@@ -59,11 +58,47 @@ def run():
             page.reload()
             assert page.input_value("#theme") == "dark"
             assert basic("password") == 401
+            # No credential replay or authenticated state on a broken route.
+            attempts = []
+
+            def session_failure(status):
+                def intercept(route):
+                    attempts.append(route.request.method)
+                    if status:
+                        route.fulfill(status=status, body="")
+                    else:
+                        route.abort()
+
+                return intercept
+
+            for status, message in [
+                (503, "service unavailable"),
+                (429, "Too many attempts"),
+                (401, "Check your credentials"),
+                (0, "service unavailable"),
+            ]:
+                intercept = session_failure(status)
+                page.route("**/session", intercept)
+                login(page, "password")
+                page.get_by_text(message, exact=False).wait_for()
+                assert attempts == ["POST"]
+                assert not context.cookies()
+                assert page.url == base + "/sign-in"
+                assert page.locator("#submit").is_enabled()
+                page.unroute("**/session", intercept)
+                attempts.clear()
             login(page, "password")
             page.locator("#fresh").wait_for()
             assert not context.cookies()
             page.fill("#fresh", "new-test-password")
             page.fill("#confirm", "new-test-password")
+            intercept = session_failure(0)
+            page.route("**/session", intercept)
+            page.click("#submit")
+            page.get_by_text("Update unconfirmed", exact=False).wait_for()
+            assert attempts == ["POST"]
+            assert not context.cookies()
+            page.unroute("**/session", intercept)
             page.click("#submit")
             page.get_by_text("Password updated.", exact=False).wait_for()
             assert basic("password") == 401
